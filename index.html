@@ -91,15 +91,16 @@ function fsListenArr(col,orderBy,cb){
 
 // ── VÝCHOZÍ DATA ─────────────────────────────────────
 const DEF_USERS={
-  adam:{name:"Adam Šustáček",role:"admin",initials:"AŠ",pos:"Administrátor · Vedoucí",shift:"8:00–17:00",color:"#b8860b",active:true},
-  laura:{name:"Laura Kováčová",role:"employee",initials:"LA",pos:"Zástupce šéfa · Hlavní zahradník",shift:"8:30–20:00",color:"#3a7d44",active:true},
-  peter:{name:"Petr Dvořák",role:"employee",initials:"PD",pos:"Zahradník",shift:"7:00–15:30",color:"#1a5fa8",active:true},
-  marta:{name:"Marta Horáková",role:"employee",initials:"MH",pos:"Zahradnice",shift:"9:00–17:30",color:"#993556",active:true},
+  zahrada:{name:"Zahrada",role:"employee",initials:"ZA",pos:"Zaměstnanec",shift:"8:00–16:00",color:"#3a7d44",active:true},
+  laurinka:{name:"Laurinka",role:"employee",initials:"LA",pos:"Zaměstnanec",shift:"8:00–16:00",color:"#1a5fa8",active:true},
+  adam:{name:"Adam",role:"employee",initials:"AD",pos:"Zaměstnanec",shift:"8:00–16:00",color:"#993556",active:true},
+  lucinka:{name:"Lucinka",role:"employee",initials:"LU",pos:"Zaměstnanec",shift:"8:00–16:00",color:"#7c3aed",active:true},
+  simonka:{name:"Simonka",role:"employee",initials:"SI",pos:"Zaměstnanec",shift:"8:00–16:00",color:"#c2410c",active:true},
 };
-const DEF_PW={adam:"zahrada123",laura:"kvetina",peter:"strom456",marta:"ruze789"};
+const DEF_PW={zahrada:"Zahrada",laurinka:"lau123",adam:"ada123",lucinka:"luc123",simonka:"sim123"};
 
 // ── HELPERS ──────────────────────────────────────────
-const ORD=["adam","laura","peter","marta"];
+const ORD=["zahrada","laurinka","adam","lucinka","simonka"];
 function ckey(a,b){
   var s=[a,b].sort(function(x,y){
     var xi=ORD.indexOf(x)<0?99:ORD.indexOf(x);
