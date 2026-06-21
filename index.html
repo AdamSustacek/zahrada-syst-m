@@ -5,10 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>🌿 Zahradní systém</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
-<!-- Firebase MUSÍ být první -->
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
-<!-- React -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/17.0.2/umd/react.development.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/17.0.2/umd/react-dom.development.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
@@ -49,7 +47,6 @@ const firebaseConfig={
   appId:"1:414055116493:web:5bee467091a1680d428384"
 };
 
-// Firebase inicializace
 var db=null;
 var fbReady=false;
 try {
@@ -61,14 +58,19 @@ try {
   console.error("❌ Firebase chyba:", e);
 }
 
-// Firestore helpers
+// ── FIRESTORE HELPERS ─────────────────────────────────
+// OPRAVA: fsSet vrací Promise a loguje chyby lépe
 function fsSet(col,id,data){
   if(!db)return Promise.resolve();
-  return db.collection(col).doc(id).set(data,{merge:true}).catch(e=>console.error("fsSet",e));
+  return db.collection(col).doc(id).set(data,{merge:true}).catch(function(e){
+    console.error("fsSet chyba ("+col+"/"+id+"):", e);
+  });
 }
 function fsDel(col,id){
   if(!db)return Promise.resolve();
-  return db.collection(col).doc(id).delete().catch(e=>console.error("fsDel",e));
+  return db.collection(col).doc(id).delete().catch(function(e){
+    console.error("fsDel chyba:", e);
+  });
 }
 function fsListen(col,cb){
   if(!db)return function(){};
@@ -76,24 +78,31 @@ function fsListen(col,cb){
     var docs={};
     snap.forEach(function(d){docs[d.id]=d.data();});
     cb(docs);
-  }, function(e){console.error("fsListen err",e);});
+  }, function(e){console.error("fsListen err ("+col+"):",e);});
 }
-function fsListenArr(col,orderBy,cb){
+
+// OPRAVA HLAVNÍHO BUGU: odstraněn orderBy z fsListenArr
+// orderBy("createdAt") vyžaduje Firestore composite index – bez něj listener
+// selže a hodí chybu, která "zabije" celou stránku.
+// Místo toho řadíme data na straně klienta.
+function fsListenArr(col,cb){
   if(!db)return function(){};
-  var q=db.collection(col);
-  if(orderBy)q=q.orderBy(orderBy);
-  return q.onSnapshot(function(snap){
+  return db.collection(col).onSnapshot(function(snap){
     var arr=[];
-    snap.forEach(function(d){arr.push(Object.assign({},d.data(),{_id:d.id}));});
+    snap.forEach(function(d){
+      var docData=d.data();
+      docData._id=d.id; // vždy nastav _id z Firestore document ID
+      arr.push(docData);
+    });
     cb(arr);
-  }, function(e){console.error("fsListenArr err",e);});
+  }, function(e){console.error("fsListenArr err ("+col+"):",e);});
 }
 
 // ── VÝCHOZÍ DATA ─────────────────────────────────────
 const DEF_USERS={
   zahrada:{name:"Zahrada",role:"employee",initials:"ZA",pos:"Zaměstnanec",shift:"8:00–16:00",color:"#3a7d44",active:true},
   laurinka:{name:"Laurinka",role:"employee",initials:"LA",pos:"Zaměstnanec",shift:"8:00–16:00",color:"#1a5fa8",active:true},
-  adam:{name:"Adam",role:"employee",initials:"AD",pos:"Zaměstnanec",shift:"8:00–16:00",color:"#993556",active:true},
+  adam:{name:"Adam",role:"admin",initials:"AD",pos:"Administrátor",shift:"8:00–16:00",color:"#993556",active:true},
   lucinka:{name:"Lucinka",role:"employee",initials:"LU",pos:"Zaměstnanec",shift:"8:00–16:00",color:"#7c3aed",active:true},
   simonka:{name:"Simonka",role:"employee",initials:"SI",pos:"Zaměstnanec",shift:"8:00–16:00",color:"#c2410c",active:true},
 };
@@ -119,7 +128,8 @@ function hrs(i,o){
 function ntime(){return new Date().toTimeString().slice(0,5);}
 function ndate(){return new Date().toISOString().split("T")[0];}
 function today(){return new Date().toLocaleDateString("cs-CZ",{weekday:"long",day:"numeric",month:"long"});}
-function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2);}
+// OPRAVA: uid() je spolehlivější
+function uid(){return "id_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2,9);}
 
 // ── DESIGN ───────────────────────────────────────────
 const G="#3a7d44",ST="#2d5a27",SA="#f5f2ea",CR="#fefdf8",G50="#eef7ee",G100="#d0edce",SH="rgba(45,90,39,0.13)";
@@ -252,10 +262,26 @@ function App(){
       }
     }));
 
-    unsubs.push(fsListenArr("tasks","createdAt",function(arr){setTasks(arr);}));
-    unsubs.push(fsListenArr("attendance","date",function(arr){setAtt(arr.slice().reverse());}));
-    unsubs.push(fsListenArr("announcements","createdAt",function(arr){setAnns(arr.slice().reverse());}));
-    unsubs.push(fsListenArr("meetings","date",function(arr){setMeets(arr);}));
+    // OPRAVA: bez orderBy – řadíme client-side podle createdAt
+    unsubs.push(fsListenArr("tasks",function(arr){
+      arr.sort(function(a,b){return (a.createdAt||0)-(b.createdAt||0);});
+      setTasks(arr);
+    }));
+
+    unsubs.push(fsListenArr("attendance",function(arr){
+      arr.sort(function(a,b){return (a.date||"") < (b.date||"") ? 1 : -1;});
+      setAtt(arr);
+    }));
+
+    unsubs.push(fsListenArr("announcements",function(arr){
+      arr.sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0);});
+      setAnns(arr);
+    }));
+
+    unsubs.push(fsListenArr("meetings",function(arr){
+      arr.sort(function(a,b){return (a.date||"") < (b.date||"") ? -1 : 1;});
+      setMeets(arr);
+    }));
 
     unsubs.push(fsListen("messages",function(docs){
       var msgMap={};
@@ -379,7 +405,7 @@ function App(){
       h("div",{style:{flex:1,padding:"2rem",overflowY:"auto"}},
         page==="dashboard"&&h(Dash,{cu:cu,users:users,tasks:tasks,msgs:msgs,contacts:contacts,anns:anns,meets:meets}),
         page==="messages"&&h(Msgs,{cu:cu,users:users,msgs:msgs,setMsgs:setMsgs,contacts:contacts,chat:chat,setChat:setChat}),
-        page==="tasks"&&h(Tasks,{cu:cu,tasks:tasks,setTasks:setTasks,notify:notify}),
+        page==="tasks"&&h(Tasks,{cu:cu,tasks:tasks,notify:notify}),
         page==="attendance"&&h(Att,{cu:cu,att:att,setAtt:setAtt,inok:inok,setInok:setInok,notify:notify}),
         page==="announcements"&&h(Anns,{cu:cu,anns:anns,setAnns:setAnns,notify:notify}),
         page==="meetings"&&h(Meets,{cu:cu,meets:meets,setMeets:setMeets,notify:notify}),
@@ -421,7 +447,7 @@ function Dash({cu,users,tasks,msgs,contacts,anns,meets}){
         h("div",{style:SCARDTIT},"📋 Moje úkoly"),
         myT.length===0&&h("div",{style:EMPTY},h("div",{style:{fontSize:"2.5rem",marginBottom:"0.5rem"}},"🎉"),"Žádné úkoly – máš volno!"),
         myT.slice(0,5).map(function(t){
-          return h("div",{key:t._id||t.id,style:{display:"flex",alignItems:"center",gap:"0.75rem",
+          return h("div",{key:t._id,style:{display:"flex",alignItems:"center",gap:"0.75rem",
             padding:"0.6rem 0",borderBottom:"1px solid rgba(58,125,68,0.07)"}},
             h("div",{style:{width:10,height:10,borderRadius:"50%",flexShrink:0,
               background:t.pri==="high"?"#ef4444":t.pri==="medium"?"#f59e0b":G}}),
@@ -510,65 +536,110 @@ function Msgs({cu,users,msgs,setMsgs,contacts,chat,setChat}){
         h("button",{style:{width:46,height:46,borderRadius:13,background:"linear-gradient(135deg,"+G+","+ST+")",border:"none",color:"white",cursor:"pointer",fontSize:"1.2rem",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:"0 3px 14px rgba(58,125,68,0.32)"},onClick:send},"➤"))));
 }
 
-// ── ÚKOLY ────────────────────────────────────────────
-function Tasks({cu,tasks,setTasks,notify}){
+// ── ÚKOLY ─────────────────────────────────────────────
+// OPRAVA: odstraněn setTasks z props (Tasks si data bere přes Firestore listener v App)
+// Přidávání úkolu nyní POUZE zapisuje do Firestore a čeká na listener, bez přímé manipulace state
+function Tasks({cu,tasks,notify}){
   var _s=useState(false),show=_s[0],setShow=_s[1];
   var _n=useState(""),name=_n[0],setName=_n[1];
   var _w=useState(""),who=_w[0],setWho=_w[1];
   var _p=useState("medium"),pri=_p[0],setPri=_p[1];
   var _d=useState(ndate()),date=_d[0],setDate=_d[1];
   var _de=useState(""),desc=_de[0],setDesc=_de[1];
-  var list=cu.role==="admin"?tasks:tasks.filter(function(t){return t.who&&t.who.toLowerCase().includes(cu.name.split(" ")[0].toLowerCase());});
+  var _adding=useState(false),adding=_adding[0],setAdding=_adding[1];
+
+  var list=cu.role==="admin"
+    ? tasks
+    : tasks.filter(function(t){
+        return t.who&&t.who.toLowerCase().includes(cu.name.split(" ")[0].toLowerCase());
+      });
+
   function add(){
-    if(!name.trim()){notify("Zadejte název úkolu");return;}
+    if(!name.trim()){notify("⚠️ Zadejte název úkolu");return;}
+    if(adding)return; // zabrání dvojitému odeslání
+    setAdding(true);
     var id=uid();
-    var task={id:id,name:name,who:who||"Všichni",pri:pri,date:date,done:false,desc:desc,createdAt:Date.now()};
-    fsSet("tasks",id,task);
-    setName("");setWho("");setDesc("");setShow(false);notify("✅ Úkol přidán");
+    var task={
+      id:id,
+      name:name.trim(),
+      who:who.trim()||"Všichni",
+      pri:pri,
+      date:date,
+      done:false,
+      desc:desc.trim(),
+      createdAt:Date.now()
+    };
+    fsSet("tasks",id,task).then(function(){
+      setAdding(false);
+      setName("");setWho("");setDesc("");setPri("medium");setDate(ndate());
+      setShow(false);
+      notify("✅ Úkol přidán");
+    }).catch(function(e){
+      setAdding(false);
+      console.error("Chyba při ukládání úkolu:", e);
+      notify("❌ Chyba při ukládání – zkuste to znovu");
+    });
   }
+
   function del(t){
-    fsDel("tasks",t._id||t.id);
-    notify("🗑️ Úkol smazán");
+    var id=t._id;
+    if(!id){notify("❌ Nelze smazat – chybí ID");return;}
+    fsDel("tasks",id).then(function(){
+      notify("🗑️ Úkol smazán");
+    });
   }
+
   function toggle(t){
-    var id=t._id||t.id;
+    var id=t._id;
+    if(!id)return;
     fsSet("tasks",id,{done:!t.done});
   }
+
   return h("div",null,
-    h("div",{style:PAGETIT},"📋 Úkoly",cu.role==="admin"&&h(Btn,{onClick:function(){setShow(function(s){return !s;})}},"+ Přidat úkol")),
+    h("div",{style:PAGETIT},"📋 Úkoly",
+      cu.role==="admin"&&h(Btn,{onClick:function(){setShow(function(s){return !s;});}},show?"✕ Zavřít":"+ Přidat úkol")),
     show&&h("div",{style:ADDFORM},
       h("div",{style:{fontWeight:700,fontSize:"1rem",color:ST,marginBottom:"1.1rem"}},"Nový úkol"),
       h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"1rem",marginBottom:"1rem"}},
         h(Inp,{val:name,set:setName,ph:"Název úkolu"}),
-        h(Inp,{val:who,set:setWho,ph:"Přiřadit komu"})),
+        h(Inp,{val:who,set:setWho,ph:"Přiřadit komu (nebo nech prázdné = Všichni)"})),
       h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"1rem",marginBottom:"1rem"}},
         h(Sel,{val:pri,set:setPri,opts:[{v:"high",l:"🔴 Vysoká priorita"},{v:"medium",l:"🟡 Střední priorita"},{v:"low",l:"🟢 Nízká priorita"}]}),
         h("input",{style:INP,type:"date",value:date,onChange:function(e){setDate(e.target.value);}})),
-      h("div",{style:{marginBottom:"1rem"}},h(Inp,{val:desc,set:setDesc,ph:"Popis (volitelně)"})),
-      h("div",{style:{display:"flex",gap:"0.5rem"}},
-        h(Btn,{onClick:add},"Přidat"),
-        h(Btn,{t:"outline",onClick:function(){setShow(false);}},"Zrušit"))),
-    list.length===0&&h("div",{style:Object.assign({},EMPTY,{marginTop:"2rem"})},h("div",{style:{fontSize:"2.5rem",marginBottom:"0.5rem"}},"📋"),"Žádné úkoly"),
+      h("div",{style:{marginBottom:"1rem"}},
+        h("textarea",{style:Object.assign({},INP,{resize:"vertical"}),value:desc,
+          onChange:function(e){setDesc(e.target.value);},rows:2,placeholder:"Popis (volitelně)…"})),
+      h("div",{style:{display:"flex",gap:"0.5rem",alignItems:"center"}},
+        h(Btn,{onClick:add,style:adding?{opacity:0.6,pointerEvents:"none"}:{}},adding?"Ukládám…":"Přidat úkol"),
+        h(Btn,{t:"outline",onClick:function(){setShow(false);setName("");setWho("");setDesc("");}}, "Zrušit"))),
+    list.length===0&&h("div",{style:Object.assign({},EMPTY,{marginTop:"2rem"})},
+      h("div",{style:{fontSize:"2.5rem",marginBottom:"0.5rem"}},"📋"),
+      cu.role==="admin"?"Žádné úkoly – přidejte první":"Žádné úkoly přiřazené tobě"),
     h("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:"1.1rem"}},
       list.map(function(t){
-        return h("div",{key:t._id||t.id,style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",
+        var tid=t._id;
+        return h("div",{key:tid||t.id,style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",
           borderLeft:"4px solid "+(t.pri==="high"?"#ef4444":t.pri==="medium"?"#f59e0b":G),
-          borderRadius:18,padding:"1.3rem",boxShadow:"0 2px 8px "+SH,opacity:t.done?0.5:1,transition:"opacity 0.2s"}},
+          borderRadius:18,padding:"1.3rem",boxShadow:"0 2px 8px "+SH,
+          opacity:t.done?0.55:1,transition:"opacity 0.2s",animation:"fadeIn 0.25s ease"}},
           h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"start",gap:"0.5rem",marginBottom:"0.6rem"}},
-            h("div",{style:{fontWeight:600,fontSize:"0.93rem",textDecoration:t.done?"line-through":"none",color:t.done?"#9aa09a":"#2a2a2a"}},t.name),
+            h("div",{style:{fontWeight:600,fontSize:"0.93rem",textDecoration:t.done?"line-through":"none",
+              color:t.done?"#9aa09a":"#2a2a2a",flex:1}},t.name),
             cu.role==="admin"&&h(Btn,{t:"danger",sm:true,onClick:function(){del(t);}},"✕")),
           t.desc&&h("div",{style:{fontSize:"0.8rem",color:"#9aa09a",marginBottom:"0.6rem",lineHeight:1.5}},t.desc),
           h("div",{style:{display:"flex",gap:"0.4rem",flexWrap:"wrap",marginBottom:"0.9rem"}},
-            h(Bdg,{t:t.pri==="high"?"red":t.pri==="medium"?"orange":"green"},t.pri==="high"?"🔴 Vysoká":t.pri==="medium"?"🟡 Střední":"🟢 Nízká"),
+            h(Bdg,{t:t.pri==="high"?"red":t.pri==="medium"?"orange":"green"},
+              t.pri==="high"?"🔴 Vysoká":t.pri==="medium"?"🟡 Střední":"🟢 Nízká"),
             h(Bdg,{t:"blue"},"👤 "+t.who),
-            h(Bdg,null,"📅 "+t.date)),
+            t.date&&h(Bdg,null,"📅 "+t.date)),
           h("label",{style:{display:"flex",alignItems:"center",gap:"0.5rem",fontSize:"0.85rem",cursor:"pointer",color:"#5a6a5a"}},
-            h("input",{type:"checkbox",checked:!!t.done,onChange:function(){toggle(t);}}," Hotovo")));
+            h("input",{type:"checkbox",checked:!!t.done,onChange:function(){toggle(t);}}),
+            t.done?"✅ Hotovo":"Označit jako hotové"));
       })));
 }
 
 // ── DOCHÁZKA ─────────────────────────────────────────
-function Att({cu,att,setAtt,inok,setInok,notify}){
+function Att({cu,att,inok,setInok,notify}){
   var _em=useState(false),em=_em[0],setEm=_em[1];
   var _am=useState(false),am=_am[0],setAm=_am[1];
   var _ei=useState(null),ei=_ei[0],setEi=_ei[1];
@@ -581,15 +652,15 @@ function Att({cu,att,setAtt,inok,setInok,notify}){
   var _no=useState(""),nout=_no[0],setNout=_no[1];
   var _ns=useState("ok"),nst=_ns[0],setNst=_ns[1];
   var sOpts=[{v:"ok",l:"Přítomen"},{v:"late",l:"Pozdní příchod"},{v:"absence",l:"Absence"}];
-  function openE(i){var a=att[i];setEi(i);setEd(a.date);setEin(a.tin||"");setEout(a.tout||"");setEst(a.status);setEm(true);}
+  function openE(a){setEi(a._id);setEd(a.date);setEin(a.tin||"");setEout(a.tout||"");setEst(a.status);setEm(true);}
   function saveE(){
-    var id=att[ei]._id||att[ei].id||uid();
-    fsSet("attendance",id,{date:ed,tin:ein,tout:eout,status:est});
+    if(!ei)return;
+    fsSet("attendance",ei,{date:ed,tin:ein,tout:eout,status:est});
     setEm(false);notify("✅ Docházka upravena");
   }
   function delE(){
-    var id=att[ei]._id||att[ei].id;
-    if(id)fsDel("attendance",id);
+    if(!ei)return;
+    fsDel("attendance",ei);
     setEm(false);notify("🗑️ Smazáno");
   }
   function addR(){
@@ -606,7 +677,7 @@ function Att({cu,att,setAtt,inok,setInok,notify}){
   function checkOut(){
     var t=ntime();
     var todayRec=att.find(function(a){return a.date===ndate();});
-    if(todayRec){var id=todayRec._id||todayRec.id;if(id)fsSet("attendance",id,{tout:t});}
+    if(todayRec&&todayRec._id){fsSet("attendance",todayRec._id,{tout:t});}
     setInok(false);notify("🏠 Odchod v "+t);
   }
   return h("div",null,
@@ -630,15 +701,15 @@ function Att({cu,att,setAtt,inok,setInok,notify}){
             h("th",{style:TH},"Datum"),h("th",{style:TH},"Příchod"),h("th",{style:TH},"Odchod"),
             h("th",{style:TH},"Odpracováno"),h("th",{style:TH},"Stav"),
             cu.role==="admin"&&h("th",{style:TH},"Akce"))),
-          h("tbody",null,att.map(function(a,i){
-            return h("tr",{key:a._id||i},
+          h("tbody",null,att.map(function(a){
+            return h("tr",{key:a._id||a.date},
               h("td",{style:TD},a.date),
               h("td",{style:TD},a.tin?h("span",{style:TPILL},a.tin):"—"),
               h("td",{style:TD},a.tout?h("span",{style:TPILL},a.tout):"—"),
               h("td",{style:TD},h("strong",null,hrs(a.tin,a.tout))),
               h("td",{style:TD},h(Bdg,{t:a.status==="ok"?"green":a.status==="late"?"orange":"red"},
                 a.status==="ok"?"✅ Přítomen":a.status==="late"?"⏰ Pozdní":"❌ Absence")),
-              cu.role==="admin"&&h("td",{style:TD},h(Btn,{t:"outline",sm:true,onClick:function(){openE(i);}},"✏️")));
+              cu.role==="admin"&&h("td",{style:TD},h(Btn,{t:"outline",sm:true,onClick:function(){openE(a);}},"✏️")));
           }))))),
     h(Modal,{open:em,onClose:function(){setEm(false);},title:"✏️ Upravit záznam"},
       h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"1rem",marginBottom:"1rem"}},
@@ -660,7 +731,7 @@ function Att({cu,att,setAtt,inok,setInok,notify}){
 }
 
 // ── OZNÁMENÍ ─────────────────────────────────────────
-function Anns({cu,anns,setAnns,notify}){
+function Anns({cu,anns,notify}){
   var _s=useState(false),show=_s[0],setShow=_s[1];
   var _t=useState(""),title=_t[0],setTitle=_t[1];
   var _tx=useState(""),text=_tx[0],setText=_tx[1];
@@ -673,8 +744,7 @@ function Anns({cu,anns,setAnns,notify}){
     setTitle("");setText("");setShow(false);notify("📢 Oznámení zveřejněno");
   }
   function del(a){
-    var id=a._id||a.id;
-    if(id)fsDel("announcements",id);
+    if(a._id)fsDel("announcements",a._id);
     notify("🗑️ Smazáno");
   }
   return h("div",null,
@@ -687,7 +757,7 @@ function Anns({cu,anns,setAnns,notify}){
         h(Btn,{onClick:add},"Zveřejnit"),h(Btn,{t:"outline",onClick:function(){setShow(false);}},"Zrušit"))),
     anns.length===0&&h("div",{style:Object.assign({},EMPTY,{marginTop:"2rem"})},h("div",{style:{fontSize:"2.5rem",marginBottom:"0.5rem"}},"📢"),"Žádná oznámení"),
     anns.map(function(a){
-      return h("div",{key:a._id||a.id,style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",
+      return h("div",{key:a._id,style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",
         borderLeft:"4px solid "+G,borderRadius:16,padding:"1.35rem 1.5rem",marginBottom:"0.85rem",boxShadow:"0 2px 8px "+SH}},
         h("div",{style:{fontSize:"0.75rem",color:"#9aa09a",marginBottom:"0.4rem",display:"flex",alignItems:"center",gap:"0.75rem"}},
           "📢 "+a.author+" · "+a.time,
@@ -698,7 +768,7 @@ function Anns({cu,anns,setAnns,notify}){
 }
 
 // ── SCHŮZE ────────────────────────────────────────────
-function Meets({cu,meets,setMeets,notify}){
+function Meets({cu,meets,notify}){
   var _s=useState(false),show=_s[0],setShow=_s[1];
   var _t=useState(""),title=_t[0],setTitle=_t[1];
   var _d=useState(ndate()),date=_d[0],setDate=_d[1];
@@ -713,8 +783,7 @@ function Meets({cu,meets,setMeets,notify}){
     setTitle("");setTime("");setPlace("");setDesc("");setAttendees("Všichni");setShow(false);notify("🤝 Schůze přidána");
   }
   function del(m){
-    var id=m._id||m.id;
-    if(id)fsDel("meetings",id);
+    if(m._id)fsDel("meetings",m._id);
     notify("🗑️ Smazáno");
   }
   return h("div",null,
@@ -733,7 +802,7 @@ function Meets({cu,meets,setMeets,notify}){
         h(Btn,{onClick:add},"Přidat"),h(Btn,{t:"outline",onClick:function(){setShow(false);}},"Zrušit"))),
     meets.length===0&&h("div",{style:Object.assign({},EMPTY,{marginTop:"2rem"})},h("div",{style:{fontSize:"2.5rem",marginBottom:"0.5rem"}},"🤝"),"Žádné schůze"),
     meets.map(function(m){
-      return h("div",{key:m._id||m.id,style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",
+      return h("div",{key:m._id,style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",
         borderLeft:"4px solid #3b82f6",borderRadius:16,padding:"1.35rem 1.5rem",marginBottom:"0.85rem",boxShadow:"0 2px 8px "+SH}},
         h("div",{style:{fontSize:"0.75rem",color:"#9aa09a",marginBottom:"0.4rem",display:"flex",alignItems:"center",gap:"0.75rem",flexWrap:"wrap"}},
           "📅 "+m.date,m.time?" · ⏰ "+m.time:"",m.place?" · 📍 "+m.place:"",
@@ -871,7 +940,7 @@ function Admin({cu,users,setUsers,pws,setPws,tasks,anns,meets,msgs,setMsgs,notif
       h("div",{style:{background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:14,padding:"1.25rem",marginBottom:"1.5rem",textAlign:"center"}},
         h("div",{style:{fontSize:"3rem",marginBottom:"0.5rem"}},"⚠️"),
         h("div",{style:{fontWeight:700,fontSize:"1rem",color:"#dc2626",marginBottom:"0.4rem"}},"Opravdu vyhodit "+dn+"?"),
-        h("div",{style:{fontSize:"0.88rem",color:"#6b7280",lineHeight:1.5}},"Zaměstnanec bude permanentně odstraněn ze systému včetně hesla. Pokud ho budete chtít vrátit, musíte ho přidat znovu.")),
+        h("div",{style:{fontSize:"0.88rem",color:"#6b7280",lineHeight:1.5}},"Zaměstnanec bude permanentně odstraněn ze systému včetně hesla.")),
       h("div",{style:{display:"flex",gap:"0.75rem",justifyContent:"center"}},
         h("button",{style:{padding:"0.7rem 1.5rem",background:"#dc2626",color:"white",border:"none",borderRadius:11,fontFamily:"'DM Sans',sans-serif",fontSize:"0.9rem",fontWeight:700,cursor:"pointer"},onClick:doDelete},"🔥 Ano, vyhodit"),
         h(Btn,{t:"outline",onClick:function(){setDm(false);}},"Zrušit"))));
