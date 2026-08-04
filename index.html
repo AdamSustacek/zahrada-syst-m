@@ -482,8 +482,9 @@ function Tasks({cu,tasks,notify}){
 }
 
 // ── DOCHÁZKA ─────────────────────────────────────────
-// OPRAVENO: každý uživatel vidí jen svoji docházku
-// Admin vidí všechny záznamy a může filtrovat podle zaměstnance
+// OPRAVENO: každý zaměstnanec vidí VÝHRADNĚ svoji vlastní docházku,
+// nikdy záznamy admina ani kolegů. Admin vidí docházku všech ostatních
+// (podle výběru ve filtru), ale NIKDY svoje vlastní záznamy.
 function Att({cu,users,att,setAtt,inok,setInok,notify}){
   var _em=useState(false),em=_em[0],setEm=_em[1];
   var _am=useState(false),am=_am[0],setAm=_am[1];
@@ -502,12 +503,14 @@ function Att({cu,users,att,setAtt,inok,setInok,notify}){
   var sOpts=[{v:"ok",l:"Přítomen"},{v:"late",l:"Pozdní příchod"},{v:"absence",l:"Absence"}];
 
   // Filtrování záznamů podle uživatele
+  // Admin vidí záznamy VŠECH ostatních, ale NIKDY ne svoje vlastní
+  // Zaměstnanec vidí POUZE svoje vlastní záznamy (nikdy admina ani nikoho jiného)
   var myAtt;
   if(cu.role==="admin"){
-    myAtt=attFilter==="all"?att:att.filter(function(a){return a.user===attFilter;});
+    var otherUsersAtt=att.filter(function(a){return a.user!==cu.login;});
+    myAtt=attFilter==="all"?otherUsersAtt:otherUsersAtt.filter(function(a){return a.user===attFilter;});
   } else {
-    // Zaměstnanec vidí jen svoje záznamy (nebo staré bez user pole)
-    myAtt=att.filter(function(a){return a.user===cu.login||!a.user;});
+    myAtt=att.filter(function(a){return a.user===cu.login;});
   }
 
   function openE(a){setEi(a._id);setEd(a.date);setEin(a.tin||"");setEout(a.tout||"");setEst(a.status);setEm(true);}
@@ -537,8 +540,9 @@ function Att({cu,users,att,setAtt,inok,setInok,notify}){
     setInok(false);notify("🏠 Odchod v "+t);
   }
 
-  // Výběr zaměstnanců pro admin filtr
-  var empList=Object.entries(users).filter(function(e){return e[1].active;}).map(function(e){return{v:e[0],l:e[1].name};});
+  // Výběr zaměstnanců pro admin filtr — admin sám sebe nabízet nemá,
+  // protože svoje vlastní záznamy nikde nevidí
+  var empList=Object.entries(users).filter(function(e){return e[1].active&&e[0]!==cu.login;}).map(function(e){return{v:e[0],l:e[1].name};});
 
   return h("div",null,
     h("div",{style:PAGETIT},"📅 Docházka",
