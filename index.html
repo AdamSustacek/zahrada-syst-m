@@ -53,13 +53,11 @@ try {
   if(!firebase.apps||firebase.apps.length===0) firebase.initializeApp(firebaseConfig);
   db=firebase.firestore();
   fbReady=true;
-  console.log("✅ Firebase připojen");
+  console.log("Firebase OK");
 } catch(e) {
-  console.error("❌ Firebase chyba:", e);
+  console.error("Firebase chyba:", e);
 }
 
-// ── FIRESTORE HELPERS ─────────────────────────────────
-// OPRAVA: fsSet vrací Promise a loguje chyby lépe
 function fsSet(col,id,data){
   if(!db)return Promise.resolve();
   return db.collection(col).doc(id).set(data,{merge:true}).catch(function(e){
@@ -80,18 +78,13 @@ function fsListen(col,cb){
     cb(docs);
   }, function(e){console.error("fsListen err ("+col+"):",e);});
 }
-
-// OPRAVA HLAVNÍHO BUGU: odstraněn orderBy z fsListenArr
-// orderBy("createdAt") vyžaduje Firestore composite index – bez něj listener
-// selže a hodí chybu, která "zabije" celou stránku.
-// Místo toho řadíme data na straně klienta.
 function fsListenArr(col,cb){
   if(!db)return function(){};
   return db.collection(col).onSnapshot(function(snap){
     var arr=[];
     snap.forEach(function(d){
       var docData=d.data();
-      docData._id=d.id; // vždy nastav _id z Firestore document ID
+      docData._id=d.id;
       arr.push(docData);
     });
     cb(arr);
@@ -106,7 +99,9 @@ const DEF_USERS={
   lucinka:{name:"Lucinka",role:"employee",initials:"LU",pos:"Zaměstnanec",shift:"8:00–16:00",color:"#7c3aed",active:true},
   simonka:{name:"Simonka",role:"employee",initials:"SI",pos:"Zaměstnanec",shift:"8:00–16:00",color:"#c2410c",active:true},
 };
-const DEF_PW={zahrada:"Zahrada",laurinka:"lau123",adam:"ada123",lucinka:"luc123",simonka:"sim123"};
+
+// ── ZMĚNA 1: heslo admina změněno na zahrada123 ──────
+const DEF_PW={zahrada:"Zahrada",laurinka:"lau123",adam:"zahrada123",lucinka:"luc123",simonka:"sim123"};
 
 // ── HELPERS ──────────────────────────────────────────
 const ORD=["zahrada","laurinka","adam","lucinka","simonka"];
@@ -128,7 +123,6 @@ function hrs(i,o){
 function ntime(){return new Date().toTimeString().slice(0,5);}
 function ndate(){return new Date().toISOString().split("T")[0];}
 function today(){return new Date().toLocaleDateString("cs-CZ",{weekday:"long",day:"numeric",month:"long"});}
-// OPRAVA: uid() je spolehlivější
 function uid(){return "id_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2,9);}
 
 // ── DESIGN ───────────────────────────────────────────
@@ -218,7 +212,6 @@ function App(){
   var _useState4=useState(""),lp=_useState4[0],setLp=_useState4[1];
   var _useState5=useState(""),lerr=_useState5[0],setLerr=_useState5[1];
   var _useState6=useState(true),loading=_useState6[0],setLoading=_useState6[1];
-
   var _useState7=useState(DEF_USERS),users=_useState7[0],setUsers=_useState7[1];
   var _useState8=useState(DEF_PW),pws=_useState8[0],setPws=_useState8[1];
   var _useState9=useState({}),msgs=_useState9[0],setMsgs=_useState9[1];
@@ -226,7 +219,6 @@ function App(){
   var _useState11=useState([]),att=_useState11[0],setAtt=_useState11[1];
   var _useState12=useState([]),anns=_useState12[0],setAnns=_useState12[1];
   var _useState13=useState([]),meets=_useState13[0],setMeets=_useState13[1];
-
   var _useState14=useState("dashboard"),page=_useState14[0],setPage=_useState14[1];
   var _useState15=useState(null),chat=_useState15[0],setChat=_useState15[1];
   var _useState16=useState(""),notif=_useState16[0],setNotif=_useState16[1];
@@ -243,15 +235,10 @@ function App(){
   useEffect(function(){
     if(!fbReady){setLoading(false);return;}
     var unsubs=[];
-
     unsubs.push(fsListen("users",function(docs){
-      if(Object.keys(docs).length>0){
-        setUsers(docs);
-      } else {
-        Object.entries(DEF_USERS).forEach(function(e){fsSet("users",e[0],e[1]);});
-      }
+      if(Object.keys(docs).length>0){setUsers(docs);}
+      else{Object.entries(DEF_USERS).forEach(function(e){fsSet("users",e[0],e[1]);});}
     }));
-
     unsubs.push(fsListen("passwords",function(docs){
       if(Object.keys(docs).length>0){
         var pwMap={};
@@ -261,34 +248,27 @@ function App(){
         Object.entries(DEF_PW).forEach(function(e){fsSet("passwords",e[0],{pw:e[1]});});
       }
     }));
-
-    // OPRAVA: bez orderBy – řadíme client-side podle createdAt
     unsubs.push(fsListenArr("tasks",function(arr){
       arr.sort(function(a,b){return (a.createdAt||0)-(b.createdAt||0);});
       setTasks(arr);
     }));
-
     unsubs.push(fsListenArr("attendance",function(arr){
-      arr.sort(function(a,b){return (a.date||"") < (b.date||"") ? 1 : -1;});
+      arr.sort(function(a,b){return (a.date||"")<(b.date||"")?1:-1;});
       setAtt(arr);
     }));
-
     unsubs.push(fsListenArr("announcements",function(arr){
       arr.sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0);});
       setAnns(arr);
     }));
-
     unsubs.push(fsListenArr("meetings",function(arr){
-      arr.sort(function(a,b){return (a.date||"") < (b.date||"") ? -1 : 1;});
+      arr.sort(function(a,b){return (a.date||"")<(b.date||"")?-1:1;});
       setMeets(arr);
     }));
-
     unsubs.push(fsListen("messages",function(docs){
       var msgMap={};
       Object.entries(docs).forEach(function(e){msgMap[e[0]]=e[1].msgs||[];});
       setMsgs(msgMap);
     }));
-
     unsubRef.current=unsubs;
     setTimeout(function(){setLoading(false);},1000);
     return function(){unsubRef.current.forEach(function(u){if(u)u();});};
@@ -303,7 +283,6 @@ function App(){
     if(role==="employee"&&ud.role==="admin"){setLerr("Admin se přihlašuje přes záložku Administrátor.");return;}
     setLerr("");setCu(Object.assign({login:u},ud));setPage("dashboard");
   }
-
   function logout(){setCu(null);setChat(null);setInok(false);setLu("");setLp("");setLerr("");}
 
   var contacts=cu?Object.entries(users).filter(function(e){return e[0]!==cu.login&&users[e[0]].active;}).map(function(e){return Object.assign({login:e[0]},e[1]);}):[];
@@ -312,48 +291,27 @@ function App(){
   if(loading)return h(Spinner);
 
   if(!cu){
-    return h("div",{style:{position:"fixed",inset:0,background:"#edeae2",display:"flex",alignItems:"center",
-      justifyContent:"center",padding:"2rem",zIndex:9999}},
-      !fbReady&&h("div",{style:{position:"fixed",top:"1rem",right:"1rem",background:"#fff3cd",
-        border:"1px solid #f59e0b",borderRadius:10,padding:"0.6rem 1rem",fontSize:"0.82rem",color:"#856404"}},"⚠️ Firebase není dostupný – data se neukládají"),
+    return h("div",{style:{position:"fixed",inset:0,background:"#edeae2",display:"flex",alignItems:"center",justifyContent:"center",padding:"2rem",zIndex:9999}},
+      !fbReady&&h("div",{style:{position:"fixed",top:"1rem",right:"1rem",background:"#fff3cd",border:"1px solid #f59e0b",borderRadius:10,padding:"0.6rem 1rem",fontSize:"0.82rem",color:"#856404"}},"⚠️ Firebase není dostupný – data se neukládají"),
       h("div",{style:{width:"100%",maxWidth:440}},
         h("div",{style:{textAlign:"center",marginBottom:"2.5rem"}},
           h("div",{style:{fontSize:"4rem",marginBottom:"0.75rem",filter:"drop-shadow(0 4px 12px rgba(58,125,68,0.3))"}},"🌿"),
           h("h1",{style:{fontFamily:"'DM Serif Display',serif",fontSize:"2.4rem",color:ST,margin:0,letterSpacing:"-0.5px"}},"Zahradní systém"),
           h("p",{style:{color:"#6b7a6b",fontSize:"0.92rem",margin:"0.4rem 0 0",fontWeight:300}},"Interní portál pro zaměstnance")),
-        h("div",{style:{background:CR,borderRadius:28,padding:"2.75rem",
-          boxShadow:"0 24px 80px rgba(45,90,39,0.18), 0 4px 16px rgba(45,90,39,0.1)",
-          border:"1px solid rgba(58,125,68,0.1)"}},
+        h("div",{style:{background:CR,borderRadius:28,padding:"2.75rem",boxShadow:"0 24px 80px rgba(45,90,39,0.18), 0 4px 16px rgba(45,90,39,0.1)",border:"1px solid rgba(58,125,68,0.1)"}},
           h("div",{style:{display:"flex",background:G50,borderRadius:16,padding:5,gap:5,marginBottom:"2rem"}},
             ["admin","employee"].map(function(r){
-              return h("button",{key:r,
-                style:{flex:1,padding:"0.7rem",border:"none",borderRadius:12,
-                  background:role===r?CR:"transparent",fontFamily:"'DM Sans',sans-serif",
-                  fontSize:"0.88rem",fontWeight:role===r?600:500,cursor:"pointer",
-                  color:role===r?ST:"#6b7a6b",
-                  boxShadow:role===r?"0 2px 10px "+SH:"none",transition:"all 0.2s"},
-                onClick:function(){setRole(r);setLerr("");}},
+              return h("button",{key:r,style:{flex:1,padding:"0.7rem",border:"none",borderRadius:12,background:role===r?CR:"transparent",fontFamily:"'DM Sans',sans-serif",fontSize:"0.88rem",fontWeight:role===r?600:500,cursor:"pointer",color:role===r?ST:"#6b7a6b",boxShadow:role===r?"0 2px 10px "+SH:"none",transition:"all 0.2s"},onClick:function(){setRole(r);setLerr("");}},
                 r==="admin"?"👑 Administrátor":"🌱 Zaměstnanec");
             })),
-          lerr&&h("div",{style:{background:"#fef2f2",border:"1px solid #fca5a5",color:"#dc2626",
-            borderRadius:12,padding:"0.75rem 1rem",fontSize:"0.88rem",marginBottom:"1.25rem",
-            display:"flex",alignItems:"center",gap:"0.5rem"}},"⚠️ "+lerr),
+          lerr&&h("div",{style:{background:"#fef2f2",border:"1px solid #fca5a5",color:"#dc2626",borderRadius:12,padding:"0.75rem 1rem",fontSize:"0.88rem",marginBottom:"1.25rem",display:"flex",alignItems:"center",gap:"0.5rem"}},"⚠️ "+lerr),
           h("div",{style:{marginBottom:"1.25rem"}},
-            h("label",{style:{display:"block",fontSize:"0.75rem",fontWeight:700,color:"#5a6a5a",
-              textTransform:"uppercase",letterSpacing:"1px",marginBottom:"0.5rem"}},"Uživatelské jméno"),
-            h("input",{style:Object.assign({},INP,{padding:"0.9rem 1.1rem",borderRadius:13,background:SA,fontSize:"0.95rem"}),
-              value:lu,onChange:function(e){setLu(e.target.value);},placeholder:"Zadejte uživatelské jméno",autoComplete:"off"})),
+            h("label",{style:{display:"block",fontSize:"0.75rem",fontWeight:700,color:"#5a6a5a",textTransform:"uppercase",letterSpacing:"1px",marginBottom:"0.5rem"}},"Uživatelské jméno"),
+            h("input",{style:Object.assign({},INP,{padding:"0.9rem 1.1rem",borderRadius:13,background:SA,fontSize:"0.95rem"}),value:lu,onChange:function(e){setLu(e.target.value);},placeholder:"Zadejte uživatelské jméno",autoComplete:"off"})),
           h("div",{style:{marginBottom:"1.5rem"}},
-            h("label",{style:{display:"block",fontSize:"0.75rem",fontWeight:700,color:"#5a6a5a",
-              textTransform:"uppercase",letterSpacing:"1px",marginBottom:"0.5rem"}},"Heslo"),
-            h("input",{style:Object.assign({},INP,{padding:"0.9rem 1.1rem",borderRadius:13,background:SA,fontSize:"0.95rem"}),
-              type:"password",value:lp,onChange:function(e){setLp(e.target.value);},
-              placeholder:"Zadejte heslo",onKeyDown:function(e){if(e.key==="Enter")login();}})),
-          h("button",{style:{width:"100%",padding:"1rem",
-            background:"linear-gradient(135deg,"+G+" 0%,"+ST+" 100%)",
-            color:"white",border:"none",borderRadius:14,fontSize:"1rem",fontWeight:600,
-            cursor:"pointer",boxShadow:"0 6px 20px rgba(58,125,68,0.4)",letterSpacing:"0.3px"},
-            onClick:login},"Přihlásit se →"))));
+            h("label",{style:{display:"block",fontSize:"0.75rem",fontWeight:700,color:"#5a6a5a",textTransform:"uppercase",letterSpacing:"1px",marginBottom:"0.5rem"}},"Heslo"),
+            h("input",{style:Object.assign({},INP,{padding:"0.9rem 1.1rem",borderRadius:13,background:SA,fontSize:"0.95rem"}),type:"password",value:lp,onChange:function(e){setLp(e.target.value);},placeholder:"Zadejte heslo",onKeyDown:function(e){if(e.key==="Enter")login();}})),
+          h("button",{style:{width:"100%",padding:"1rem",background:"linear-gradient(135deg,"+G+" 0%,"+ST+" 100%)",color:"white",border:"none",borderRadius:14,fontSize:"1rem",fontWeight:600,cursor:"pointer",boxShadow:"0 6px 20px rgba(58,125,68,0.4)",letterSpacing:"0.3px"},onClick:login},"Přihlásit se →"))));
   }
 
   var nav=[
@@ -367,48 +325,31 @@ function App(){
   if(cu.role==="admin")nav.push({id:"admin",icon:"⚙️",label:"Admin panel"});
 
   return h("div",{style:{fontFamily:"'DM Sans',sans-serif",minHeight:"100vh",background:"#edeae2",display:"flex",flexDirection:"column"}},
-    h("div",{style:{background:CR,borderBottom:"1px solid rgba(58,125,68,0.1)",padding:"0 1.5rem",height:66,
-      display:"flex",alignItems:"center",justifyContent:"space-between",position:"sticky",top:0,zIndex:100,
-      boxShadow:"0 1px 0 rgba(58,125,68,0.08), 0 4px 24px rgba(45,90,39,0.09)"}},
+    h("div",{style:{background:CR,borderBottom:"1px solid rgba(58,125,68,0.1)",padding:"0 1.5rem",height:66,display:"flex",alignItems:"center",justifyContent:"space-between",position:"sticky",top:0,zIndex:100,boxShadow:"0 1px 0 rgba(58,125,68,0.08), 0 4px 24px rgba(45,90,39,0.09)"}},
       h("div",{style:{fontFamily:"'DM Serif Display',serif",fontSize:"1.4rem",color:ST,display:"flex",alignItems:"center",gap:"0.5rem"}},
         h("span",{style:{fontSize:"1.5rem"}},"🌿"),"Zahradní systém"),
       h("div",{style:{display:"flex",alignItems:"center",gap:"1rem"}},
-        h("div",{style:{display:"flex",alignItems:"center",gap:"0.6rem",background:G50,
-          border:"1px solid rgba(58,125,68,0.15)",borderRadius:100,padding:"0.3rem 1.1rem 0.3rem 0.4rem"}},
+        h("div",{style:{display:"flex",alignItems:"center",gap:"0.6rem",background:G50,border:"1px solid rgba(58,125,68,0.15)",borderRadius:100,padding:"0.3rem 1.1rem 0.3rem 0.4rem"}},
           h(Av,{ini:cu.initials,color:cu.color,size:34}),
           h("span",{style:{fontSize:"0.9rem",fontWeight:600,color:ST}},cu.name.split(" ")[0]),
-          h("span",{style:{fontSize:"0.7rem",fontWeight:600,padding:"2px 9px",borderRadius:100,
-            textTransform:"uppercase",letterSpacing:"0.5px",
-            background:cu.role==="admin"?"#fef3c7":G100,
-            color:cu.role==="admin"?"#92400e":ST}},cu.role==="admin"?"Admin":"Zaměstnanec")),
-        h("button",{style:{background:"none",border:"1.5px solid rgba(58,125,68,0.2)",borderRadius:10,
-          padding:"0.45rem 1rem",fontSize:"0.85rem",color:"#6b7a6b",cursor:"pointer"},onClick:logout},"Odhlásit"))),
+          h("span",{style:{fontSize:"0.7rem",fontWeight:600,padding:"2px 9px",borderRadius:100,textTransform:"uppercase",letterSpacing:"0.5px",background:cu.role==="admin"?"#fef3c7":G100,color:cu.role==="admin"?"#92400e":ST}},cu.role==="admin"?"Admin":"Zaměstnanec")),
+        h("button",{style:{background:"none",border:"1.5px solid rgba(58,125,68,0.2)",borderRadius:10,padding:"0.45rem 1rem",fontSize:"0.85rem",color:"#6b7a6b",cursor:"pointer"},onClick:logout},"Odhlásit"))),
     h("div",{style:{display:"flex",flex:1,minHeight:0}},
-      h("div",{style:{width:225,background:CR,borderRight:"1px solid rgba(58,125,68,0.09)",
-        padding:"1.5rem 0.9rem",flexShrink:0,overflowY:"auto"}},
-        h("div",{style:{fontSize:"0.65rem",fontWeight:700,textTransform:"uppercase",
-          letterSpacing:"1.4px",color:"#c0cab8",margin:"0 0.5rem 0.6rem"}},"Navigace"),
+      h("div",{style:{width:225,background:CR,borderRight:"1px solid rgba(58,125,68,0.09)",padding:"1.5rem 0.9rem",flexShrink:0,overflowY:"auto"}},
+        h("div",{style:{fontSize:"0.65rem",fontWeight:700,textTransform:"uppercase",letterSpacing:"1.4px",color:"#c0cab8",margin:"0 0.5rem 0.6rem"}},"Navigace"),
         nav.map(function(n){
-          return h("button",{key:n.id,
-            style:{display:"flex",alignItems:"center",gap:"0.75rem",width:"100%",
-              padding:"0.7rem 0.9rem",border:"none",borderRadius:13,
-              background:page===n.id?G100:"transparent",
-              fontFamily:"'DM Sans',sans-serif",fontSize:"0.9rem",
-              color:page===n.id?ST:"#5a6a5a",cursor:"pointer",textAlign:"left",
-              fontWeight:page===n.id?600:400,transition:"all 0.15s",marginBottom:2},
-            onClick:function(){setPage(n.id);}},
+          return h("button",{key:n.id,style:{display:"flex",alignItems:"center",gap:"0.75rem",width:"100%",padding:"0.7rem 0.9rem",border:"none",borderRadius:13,background:page===n.id?G100:"transparent",fontFamily:"'DM Sans',sans-serif",fontSize:"0.9rem",color:page===n.id?ST:"#5a6a5a",cursor:"pointer",textAlign:"left",fontWeight:page===n.id?600:400,transition:"all 0.15s",marginBottom:2},onClick:function(){setPage(n.id);}},
             h("span",{style:{fontSize:"1.15rem",lineHeight:1}},n.icon),
             n.label,
-            n.badge?h("span",{style:{marginLeft:"auto",background:G,color:"white",borderRadius:100,
-              fontSize:"0.7rem",fontWeight:700,padding:"2px 8px",minWidth:22,textAlign:"center"}},n.badge):null);
+            n.badge?h("span",{style:{marginLeft:"auto",background:G,color:"white",borderRadius:100,fontSize:"0.7rem",fontWeight:700,padding:"2px 8px",minWidth:22,textAlign:"center"}},n.badge):null);
         })),
       h("div",{style:{flex:1,padding:"2rem",overflowY:"auto"}},
         page==="dashboard"&&h(Dash,{cu:cu,users:users,tasks:tasks,msgs:msgs,contacts:contacts,anns:anns,meets:meets}),
         page==="messages"&&h(Msgs,{cu:cu,users:users,msgs:msgs,setMsgs:setMsgs,contacts:contacts,chat:chat,setChat:setChat}),
         page==="tasks"&&h(Tasks,{cu:cu,tasks:tasks,notify:notify}),
         page==="attendance"&&h(Att,{cu:cu,att:att,setAtt:setAtt,inok:inok,setInok:setInok,notify:notify}),
-        page==="announcements"&&h(Anns,{cu:cu,anns:anns,setAnns:setAnns,notify:notify}),
-        page==="meetings"&&h(Meets,{cu:cu,meets:meets,setMeets:setMeets,notify:notify}),
+        page==="announcements"&&h(Anns,{cu:cu,anns:anns,notify:notify}),
+        page==="meetings"&&h(Meets,{cu:cu,meets:meets,notify:notify}),
         page==="admin"&&cu.role==="admin"&&h(Admin,{cu:cu,users:users,setUsers:setUsers,pws:pws,setPws:setPws,tasks:tasks,anns:anns,meets:meets,msgs:msgs,setMsgs:setMsgs,notify:notify}))),
     h(Notif,{msg:notif}));
 }
@@ -418,56 +359,24 @@ function Dash({cu,users,tasks,msgs,contacts,anns,meets}){
   var myT=tasks.filter(function(t){return !t.done&&(cu.role==="admin"||t.who.toLowerCase().includes(cu.name.split(" ")[0].toLowerCase()));});
   var unread=contacts.filter(function(c){return(msgs[ckey(cu.login,c.login)]||[]).some(function(m){return m.from!==cu.login;});}).length;
   var stats=cu.role==="admin"
-    ?[{l:"Zaměstnanců",v:Object.values(users).filter(function(u){return u.role!=="admin"&&u.active;}).length,s:"aktivních",icon:"👥"},
-      {l:"Otevřených úkolů",v:tasks.filter(function(t){return !t.done;}).length,s:"celkem",icon:"📋"},
-      {l:"Nové zprávy",v:unread,s:"konverzací",icon:"💬"},
-      {l:"Schůze",v:meets.length,s:"naplánováno",icon:"🤝"}]
-    :[{l:"Moje úkoly",v:myT.length,s:"čeká na splnění",icon:"📋"},
-      {l:"Nové zprávy",v:unread,s:"nepřečtených",icon:"💬"},
-      {l:"Oznámení",v:anns.length,s:"celkem",icon:"📢"}];
+    ?[{l:"Zaměstnanců",v:Object.values(users).filter(function(u){return u.role!=="admin"&&u.active;}).length,s:"aktivních",icon:"👥"},{l:"Otevřených úkolů",v:tasks.filter(function(t){return !t.done;}).length,s:"celkem",icon:"📋"},{l:"Nové zprávy",v:unread,s:"konverzací",icon:"💬"},{l:"Schůze",v:meets.length,s:"naplánováno",icon:"🤝"}]
+    :[{l:"Moje úkoly",v:myT.length,s:"čeká na splnění",icon:"📋"},{l:"Nové zprávy",v:unread,s:"nepřečtených",icon:"💬"},{l:"Oznámení",v:anns.length,s:"celkem",icon:"📢"}];
   return h("div",null,
-    h("div",{style:{background:"linear-gradient(135deg,"+G+" 0%,"+ST+" 55%,#1a3d1a 100%)",
-      borderRadius:24,padding:"2.25rem 2.5rem",color:"white",marginBottom:"1.75rem",
-      boxShadow:"0 8px 32px rgba(45,90,39,0.25)",position:"relative",overflow:"hidden"}},
-      h("div",{style:{position:"absolute",right:"2rem",top:"50%",transform:"translateY(-50%)",
-        fontSize:"6rem",opacity:0.1,lineHeight:1}},"🌿"),
+    h("div",{style:{background:"linear-gradient(135deg,"+G+" 0%,"+ST+" 55%,#1a3d1a 100%)",borderRadius:24,padding:"2.25rem 2.5rem",color:"white",marginBottom:"1.75rem",boxShadow:"0 8px 32px rgba(45,90,39,0.25)",position:"relative",overflow:"hidden"}},
+      h("div",{style:{position:"absolute",right:"2rem",top:"50%",transform:"translateY(-50%)",fontSize:"6rem",opacity:0.1,lineHeight:1}},"🌿"),
       h("h2",{style:{fontFamily:"'DM Serif Display',serif",fontSize:"1.9rem",margin:"0 0 0.4rem",color:"white"}},"Dobrý den, "+cu.name.split(" ")[0]+"! 👋"),
       h("p",{style:{opacity:0.85,fontSize:"0.92rem",margin:0,color:"white",fontWeight:300}},"Dnes je "+today()+" · Vaše směna: "+cu.shift)),
     h("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(160px,1fr))",gap:"1rem",marginBottom:"1.75rem"}},
-      stats.map(function(s){
-        return h("div",{key:s.l,style:{background:CR,border:"1px solid rgba(58,125,68,0.08)",borderRadius:20,
-          padding:"1.4rem 1.5rem",boxShadow:"0 2px 4px "+SH+", 0 6px 20px rgba(45,90,39,0.06)"}},
-          h("div",{style:{fontSize:"1.5rem",marginBottom:"0.4rem"}},s.icon),
-          h("div",{style:{fontSize:"0.72rem",color:"#8a9a8a",textTransform:"uppercase",letterSpacing:"0.9px",fontWeight:700}},s.l),
-          h("div",{style:{fontSize:"2.1rem",fontWeight:700,color:ST,lineHeight:1,margin:"0.25rem 0 0.2rem"}},s.v),
-          h("div",{style:{fontSize:"0.78rem",color:"#a0a8a0"}},s.s));
-      })),
+      stats.map(function(s){return h("div",{key:s.l,style:{background:CR,border:"1px solid rgba(58,125,68,0.08)",borderRadius:20,padding:"1.4rem 1.5rem",boxShadow:"0 2px 4px "+SH+", 0 6px 20px rgba(45,90,39,0.06)"}},h("div",{style:{fontSize:"1.5rem",marginBottom:"0.4rem"}},s.icon),h("div",{style:{fontSize:"0.72rem",color:"#8a9a8a",textTransform:"uppercase",letterSpacing:"0.9px",fontWeight:700}},s.l),h("div",{style:{fontSize:"2.1rem",fontWeight:700,color:ST,lineHeight:1,margin:"0.25rem 0 0.2rem"}},s.v),h("div",{style:{fontSize:"0.78rem",color:"#a0a8a0"}},s.s));})),
     h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"1.5rem"}},
       h("div",{style:SCARD},
         h("div",{style:SCARDTIT},"📋 Moje úkoly"),
         myT.length===0&&h("div",{style:EMPTY},h("div",{style:{fontSize:"2.5rem",marginBottom:"0.5rem"}},"🎉"),"Žádné úkoly – máš volno!"),
-        myT.slice(0,5).map(function(t){
-          return h("div",{key:t._id,style:{display:"flex",alignItems:"center",gap:"0.75rem",
-            padding:"0.6rem 0",borderBottom:"1px solid rgba(58,125,68,0.07)"}},
-            h("div",{style:{width:10,height:10,borderRadius:"50%",flexShrink:0,
-              background:t.pri==="high"?"#ef4444":t.pri==="medium"?"#f59e0b":G}}),
-            h("div",{style:{flex:1,fontSize:"0.88rem"}},t.name),
-            h("div",{style:{fontSize:"0.74rem",color:"#a0a8a0",flexShrink:0}},t.date));
-        })),
+        myT.slice(0,5).map(function(t){return h("div",{key:t._id,style:{display:"flex",alignItems:"center",gap:"0.75rem",padding:"0.6rem 0",borderBottom:"1px solid rgba(58,125,68,0.07)"}},h("div",{style:{width:10,height:10,borderRadius:"50%",flexShrink:0,background:t.pri==="high"?"#ef4444":t.pri==="medium"?"#f59e0b":G}}),h("div",{style:{flex:1,fontSize:"0.88rem"}},t.name),h("div",{style:{fontSize:"0.74rem",color:"#a0a8a0",flexShrink:0}},t.date));})),
       h("div",{style:SCARD},
         h("div",{style:SCARDTIT},"💬 Poslední zprávy"),
         contacts.length===0&&h("div",{style:EMPTY},"Žádné zprávy"),
-        contacts.map(function(c){
-          var last=(msgs[ckey(cu.login,c.login)]||[]).slice(-1)[0];
-          if(!last)return null;
-          return h("div",{key:c.login,style:{display:"flex",alignItems:"center",gap:"0.75rem",
-            padding:"0.6rem 0",borderBottom:"1px solid rgba(58,125,68,0.07)"}},
-            h(Av,{ini:c.initials,color:c.color,size:32}),
-            h("div",{style:{flex:1,minWidth:0}},
-              h("div",{style:{fontSize:"0.88rem",fontWeight:500}},c.name.split(" ")[0]),
-              h("div",{style:{fontSize:"0.76rem",color:"#a0a8a0",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}},last.text)),
-            h("div",{style:{fontSize:"0.72rem",color:"#c0c8c0",flexShrink:0}},last.time));
-        }))));
+        contacts.map(function(c){var last=(msgs[ckey(cu.login,c.login)]||[]).slice(-1)[0];if(!last)return null;return h("div",{key:c.login,style:{display:"flex",alignItems:"center",gap:"0.75rem",padding:"0.6rem 0",borderBottom:"1px solid rgba(58,125,68,0.07)"}},h(Av,{ini:c.initials,color:c.color,size:32}),h("div",{style:{flex:1,minWidth:0}},h("div",{style:{fontSize:"0.88rem",fontWeight:500}},c.name.split(" ")[0]),h("div",{style:{fontSize:"0.76rem",color:"#a0a8a0",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}},last.text)),h("div",{style:{fontSize:"0.72rem",color:"#c0c8c0",flexShrink:0}},last.time));}))));
 }
 
 // ── ZPRÁVY ────────────────────────────────────────────
@@ -493,10 +402,7 @@ function Msgs({cu,users,msgs,setMsgs,contacts,chat,setChat}){
         var k=ckey(cu.login,c.login);
         var last=(msgs[k]||[]).slice(-1)[0];
         var hasUnread=(msgs[k]||[]).some(function(m){return m.from!==cu.login;});
-        return h("div",{key:c.login,style:{display:"flex",alignItems:"center",gap:"0.75rem",
-          padding:"0.75rem 0.85rem",borderRadius:14,cursor:"pointer",
-          background:chat===c.login?G100:"transparent",marginBottom:3,transition:"background 0.15s"},
-          onClick:function(){setChat(c.login);}},
+        return h("div",{key:c.login,style:{display:"flex",alignItems:"center",gap:"0.75rem",padding:"0.75rem 0.85rem",borderRadius:14,cursor:"pointer",background:chat===c.login?G100:"transparent",marginBottom:3,transition:"background 0.15s"},onClick:function(){setChat(c.login);}},
           h("div",{style:{position:"relative"}},
             h(Av,{ini:c.initials,color:c.color,size:38}),
             hasUnread&&chat!==c.login&&h("div",{style:{position:"absolute",top:0,right:0,width:10,height:10,borderRadius:"50%",background:G,border:"2px solid "+CR}})),
@@ -504,8 +410,7 @@ function Msgs({cu,users,msgs,setMsgs,contacts,chat,setChat}){
             h("div",{style:{fontWeight:600,fontSize:"0.9rem",color:ST}},c.name.split(" ")[0]),
             h("div",{style:{fontSize:"0.75rem",color:"#9aa09a",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:130}},last?last.text:"Začněte konverzaci")));
       })),
-    h("div",{style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",borderRadius:22,padding:"1.5rem",
-      display:"flex",flexDirection:"column",overflow:"hidden",boxShadow:"0 2px 8px "+SH}},
+    h("div",{style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",borderRadius:22,padding:"1.5rem",display:"flex",flexDirection:"column",overflow:"hidden",boxShadow:"0 2px 8px "+SH}},
       h("div",{style:{paddingBottom:"1rem",borderBottom:"1px solid rgba(58,125,68,0.1)",marginBottom:"0.75rem",display:"flex",alignItems:"center",gap:"1rem"}},
         chat&&h(Av,{ini:users[chat]&&users[chat].initials||"?",color:users[chat]&&users[chat].color||G,size:40}),
         h("div",null,
@@ -522,23 +427,16 @@ function Msgs({cu,users,msgs,setMsgs,contacts,chat,setChat}){
             h("div",{style:{display:"flex",alignItems:"flex-end",gap:"0.5rem",flexDirection:mine?"row-reverse":"row"}},
               h(Av,{ini:s.initials,color:s.color,size:30}),
               h("div",null,
-                h("div",{style:{maxWidth:"68%",padding:"0.7rem 1rem",borderRadius:18,fontSize:"0.9rem",lineHeight:1.55,
-                  background:mine?"linear-gradient(135deg,"+G+","+ST+")":G50,color:mine?"white":"#2a2a2a",
-                  borderBottomRightRadius:mine?4:18,borderBottomLeftRadius:mine?18:4,
-                  boxShadow:mine?"0 3px 12px rgba(58,125,68,0.25)":"0 1px 4px rgba(0,0,0,0.06)"}},m.text),
+                h("div",{style:{maxWidth:"68%",padding:"0.7rem 1rem",borderRadius:18,fontSize:"0.9rem",lineHeight:1.55,background:mine?"linear-gradient(135deg,"+G+","+ST+")":G50,color:mine?"white":"#2a2a2a",borderBottomRightRadius:mine?4:18,borderBottomLeftRadius:mine?18:4,boxShadow:mine?"0 3px 12px rgba(58,125,68,0.25)":"0 1px 4px rgba(0,0,0,0.06)"}},m.text),
                 h("div",{style:{fontSize:"0.7rem",color:"#b0b8b0",marginTop:4,textAlign:mine?"right":"left",paddingRight:4}},m.time))));
         }),
         h("div",{ref:endRef})),
       h("div",{style:{display:"flex",gap:"0.75rem",alignItems:"flex-end",borderTop:"1px solid rgba(58,125,68,0.1)",paddingTop:"1rem",marginTop:"0.5rem"}},
-        h("textarea",{style:{flex:1,padding:"0.75rem 1rem",border:"1.5px solid rgba(58,125,68,0.18)",borderRadius:14,fontFamily:"'DM Sans',sans-serif",fontSize:"0.9rem",resize:"none",outline:"none",background:SA,maxHeight:120,boxSizing:"border-box",color:"#2a2a2a"},
-          value:text,onChange:function(e){setText(e.target.value);},placeholder:"Napište zprávu… (Enter = odeslat)",rows:1,
-          onKeyDown:function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}}}),
+        h("textarea",{style:{flex:1,padding:"0.75rem 1rem",border:"1.5px solid rgba(58,125,68,0.18)",borderRadius:14,fontFamily:"'DM Sans',sans-serif",fontSize:"0.9rem",resize:"none",outline:"none",background:SA,maxHeight:120,boxSizing:"border-box",color:"#2a2a2a"},value:text,onChange:function(e){setText(e.target.value);},placeholder:"Napište zprávu… (Enter = odeslat)",rows:1,onKeyDown:function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}}}),
         h("button",{style:{width:46,height:46,borderRadius:13,background:"linear-gradient(135deg,"+G+","+ST+")",border:"none",color:"white",cursor:"pointer",fontSize:"1.2rem",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:"0 3px 14px rgba(58,125,68,0.32)"},onClick:send},"➤"))));
 }
 
-// ── ÚKOLY ─────────────────────────────────────────────
-// OPRAVA: odstraněn setTasks z props (Tasks si data bere přes Firestore listener v App)
-// Přidávání úkolu nyní POUZE zapisuje do Firestore a čeká na listener, bez přímé manipulace state
+// ── ÚKOLY ────────────────────────────────────────────
 function Tasks({cu,tasks,notify}){
   var _s=useState(false),show=_s[0],setShow=_s[1];
   var _n=useState(""),name=_n[0],setName=_n[1];
@@ -547,89 +445,44 @@ function Tasks({cu,tasks,notify}){
   var _d=useState(ndate()),date=_d[0],setDate=_d[1];
   var _de=useState(""),desc=_de[0],setDesc=_de[1];
   var _adding=useState(false),adding=_adding[0],setAdding=_adding[1];
-
-  var list=cu.role==="admin"
-    ? tasks
-    : tasks.filter(function(t){
-        return t.who&&t.who.toLowerCase().includes(cu.name.split(" ")[0].toLowerCase());
-      });
-
+  var list=cu.role==="admin"?tasks:tasks.filter(function(t){return t.who&&t.who.toLowerCase().includes(cu.name.split(" ")[0].toLowerCase());});
   function add(){
     if(!name.trim()){notify("⚠️ Zadejte název úkolu");return;}
-    if(adding)return; // zabrání dvojitému odeslání
+    if(adding)return;
     setAdding(true);
     var id=uid();
-    var task={
-      id:id,
-      name:name.trim(),
-      who:who.trim()||"Všichni",
-      pri:pri,
-      date:date,
-      done:false,
-      desc:desc.trim(),
-      createdAt:Date.now()
-    };
+    var task={id:id,name:name.trim(),who:who.trim()||"Všichni",pri:pri,date:date,done:false,desc:desc.trim(),createdAt:Date.now()};
     fsSet("tasks",id,task).then(function(){
-      setAdding(false);
-      setName("");setWho("");setDesc("");setPri("medium");setDate(ndate());
-      setShow(false);
-      notify("✅ Úkol přidán");
-    }).catch(function(e){
-      setAdding(false);
-      console.error("Chyba při ukládání úkolu:", e);
-      notify("❌ Chyba při ukládání – zkuste to znovu");
-    });
+      setAdding(false);setName("");setWho("");setDesc("");setPri("medium");setDate(ndate());setShow(false);notify("✅ Úkol přidán");
+    }).catch(function(e){setAdding(false);notify("❌ Chyba při ukládání");});
   }
-
-  function del(t){
-    var id=t._id;
-    if(!id){notify("❌ Nelze smazat – chybí ID");return;}
-    fsDel("tasks",id).then(function(){
-      notify("🗑️ Úkol smazán");
-    });
-  }
-
-  function toggle(t){
-    var id=t._id;
-    if(!id)return;
-    fsSet("tasks",id,{done:!t.done});
-  }
-
+  function del(t){if(!t._id){notify("❌ Nelze smazat");return;}fsDel("tasks",t._id).then(function(){notify("🗑️ Úkol smazán");});}
+  function toggle(t){if(!t._id)return;fsSet("tasks",t._id,{done:!t.done});}
   return h("div",null,
-    h("div",{style:PAGETIT},"📋 Úkoly",
-      cu.role==="admin"&&h(Btn,{onClick:function(){setShow(function(s){return !s;});}},show?"✕ Zavřít":"+ Přidat úkol")),
+    h("div",{style:PAGETIT},"📋 Úkoly",cu.role==="admin"&&h(Btn,{onClick:function(){setShow(function(s){return !s;});}},show?"✕ Zavřít":"+ Přidat úkol")),
     show&&h("div",{style:ADDFORM},
       h("div",{style:{fontWeight:700,fontSize:"1rem",color:ST,marginBottom:"1.1rem"}},"Nový úkol"),
       h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"1rem",marginBottom:"1rem"}},
         h(Inp,{val:name,set:setName,ph:"Název úkolu"}),
-        h(Inp,{val:who,set:setWho,ph:"Přiřadit komu (nebo nech prázdné = Všichni)"})),
+        h(Inp,{val:who,set:setWho,ph:"Přiřadit komu"})),
       h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"1rem",marginBottom:"1rem"}},
         h(Sel,{val:pri,set:setPri,opts:[{v:"high",l:"🔴 Vysoká priorita"},{v:"medium",l:"🟡 Střední priorita"},{v:"low",l:"🟢 Nízká priorita"}]}),
         h("input",{style:INP,type:"date",value:date,onChange:function(e){setDate(e.target.value);}})),
       h("div",{style:{marginBottom:"1rem"}},
-        h("textarea",{style:Object.assign({},INP,{resize:"vertical"}),value:desc,
-          onChange:function(e){setDesc(e.target.value);},rows:2,placeholder:"Popis (volitelně)…"})),
+        h("textarea",{style:Object.assign({},INP,{resize:"vertical"}),value:desc,onChange:function(e){setDesc(e.target.value);},rows:2,placeholder:"Popis (volitelně)…"})),
       h("div",{style:{display:"flex",gap:"0.5rem",alignItems:"center"}},
         h(Btn,{onClick:add,style:adding?{opacity:0.6,pointerEvents:"none"}:{}},adding?"Ukládám…":"Přidat úkol"),
-        h(Btn,{t:"outline",onClick:function(){setShow(false);setName("");setWho("");setDesc("");}}, "Zrušit"))),
-    list.length===0&&h("div",{style:Object.assign({},EMPTY,{marginTop:"2rem"})},
-      h("div",{style:{fontSize:"2.5rem",marginBottom:"0.5rem"}},"📋"),
-      cu.role==="admin"?"Žádné úkoly – přidejte první":"Žádné úkoly přiřazené tobě"),
+        h(Btn,{t:"outline",onClick:function(){setShow(false);}}, "Zrušit"))),
+    list.length===0&&h("div",{style:Object.assign({},EMPTY,{marginTop:"2rem"})},h("div",{style:{fontSize:"2.5rem",marginBottom:"0.5rem"}},"📋"),cu.role==="admin"?"Žádné úkoly – přidejte první":"Žádné úkoly přiřazené tobě"),
     h("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:"1.1rem"}},
       list.map(function(t){
-        var tid=t._id;
-        return h("div",{key:tid||t.id,style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",
-          borderLeft:"4px solid "+(t.pri==="high"?"#ef4444":t.pri==="medium"?"#f59e0b":G),
-          borderRadius:18,padding:"1.3rem",boxShadow:"0 2px 8px "+SH,
-          opacity:t.done?0.55:1,transition:"opacity 0.2s",animation:"fadeIn 0.25s ease"}},
+        return h("div",{key:t._id||t.id,style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",borderLeft:"4px solid "+(t.pri==="high"?"#ef4444":t.pri==="medium"?"#f59e0b":G),borderRadius:18,padding:"1.3rem",boxShadow:"0 2px 8px "+SH,opacity:t.done?0.55:1,transition:"opacity 0.2s",animation:"fadeIn 0.25s ease"}},
           h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"start",gap:"0.5rem",marginBottom:"0.6rem"}},
-            h("div",{style:{fontWeight:600,fontSize:"0.93rem",textDecoration:t.done?"line-through":"none",
-              color:t.done?"#9aa09a":"#2a2a2a",flex:1}},t.name),
+            h("div",{style:{fontWeight:600,fontSize:"0.93rem",textDecoration:t.done?"line-through":"none",color:t.done?"#9aa09a":"#2a2a2a",flex:1}},t.name),
             cu.role==="admin"&&h(Btn,{t:"danger",sm:true,onClick:function(){del(t);}},"✕")),
           t.desc&&h("div",{style:{fontSize:"0.8rem",color:"#9aa09a",marginBottom:"0.6rem",lineHeight:1.5}},t.desc),
           h("div",{style:{display:"flex",gap:"0.4rem",flexWrap:"wrap",marginBottom:"0.9rem"}},
-            h(Bdg,{t:t.pri==="high"?"red":t.pri==="medium"?"orange":"green"},
-              t.pri==="high"?"🔴 Vysoká":t.pri==="medium"?"🟡 Střední":"🟢 Nízká"),
+            h(Bdg,{t:t.pri==="high"?"red":t.pri==="medium"?"orange":"green"},t.pri==="high"?"🔴 Vysoká":t.pri==="medium"?"🟡 Střední":"🟢 Nízká"),
             h(Bdg,{t:"blue"},"👤 "+t.who),
             t.date&&h(Bdg,null,"📅 "+t.date)),
           h("label",{style:{display:"flex",alignItems:"center",gap:"0.5rem",fontSize:"0.85rem",cursor:"pointer",color:"#5a6a5a"}},
@@ -639,7 +492,7 @@ function Tasks({cu,tasks,notify}){
 }
 
 // ── DOCHÁZKA ─────────────────────────────────────────
-function Att({cu,att,inok,setInok,notify}){
+function Att({cu,att,setAtt,inok,setInok,notify}){
   var _em=useState(false),em=_em[0],setEm=_em[1];
   var _am=useState(false),am=_am[0],setAm=_am[1];
   var _ei=useState(null),ei=_ei[0],setEi=_ei[1];
@@ -653,27 +506,15 @@ function Att({cu,att,inok,setInok,notify}){
   var _ns=useState("ok"),nst=_ns[0],setNst=_ns[1];
   var sOpts=[{v:"ok",l:"Přítomen"},{v:"late",l:"Pozdní příchod"},{v:"absence",l:"Absence"}];
   function openE(a){setEi(a._id);setEd(a.date);setEin(a.tin||"");setEout(a.tout||"");setEst(a.status);setEm(true);}
-  function saveE(){
-    if(!ei)return;
-    fsSet("attendance",ei,{date:ed,tin:ein,tout:eout,status:est});
-    setEm(false);notify("✅ Docházka upravena");
-  }
-  function delE(){
-    if(!ei)return;
-    fsDel("attendance",ei);
-    setEm(false);notify("🗑️ Smazáno");
-  }
+  function saveE(){if(!ei)return;fsSet("attendance",ei,{date:ed,tin:ein,tout:eout,status:est});setEm(false);notify("✅ Docházka upravena");}
+  function delE(){if(!ei)return;fsDel("attendance",ei);setEm(false);notify("🗑️ Smazáno");}
   function addR(){
     if(!nd){notify("Zadejte datum");return;}
     var id=uid();
     fsSet("attendance",id,{date:nd,tin:nin,tout:nout,status:nst});
     setNin("");setNout("");setAm(false);notify("✅ Záznam přidán");
   }
-  function checkIn(){
-    var t=ntime(),d=ndate(),id=uid();
-    fsSet("attendance",id,{date:d,tin:t,tout:"",status:"ok"});
-    setInok(true);notify("✅ Příchod v "+t);
-  }
+  function checkIn(){var t=ntime(),d=ndate(),id=uid();fsSet("attendance",id,{date:d,tin:t,tout:"",status:"ok"});setInok(true);notify("✅ Příchod v "+t);}
   function checkOut(){
     var t=ntime();
     var todayRec=att.find(function(a){return a.date===ndate();});
@@ -685,7 +526,8 @@ function Att({cu,att,inok,setInok,notify}){
       h("div",{style:{display:"flex",gap:"0.75rem",flexWrap:"wrap"}},
         !inok&&h(Btn,{t:"outline",onClick:checkIn},"✅ Příchod"),
         inok&&h(Btn,{t:"outline",onClick:checkOut},"🏠 Odchod"),
-        cu.role==="admin"&&h(Btn,{onClick:function(){setAm(true);}},"+ Přidat záznam"))),
+        // ── ZMĚNA 2: tlačítko Přidat záznam viditelné pro VŠECHNY ──
+        h(Btn,{onClick:function(){setAm(true);}},"+ Přidat záznam"))),
     h("div",{style:Object.assign({},SCARD,{marginBottom:"1.5rem"})},
       h("div",{style:{display:"flex",gap:"1.5rem",alignItems:"center"}},
         h(Av,{ini:cu.initials,color:cu.color,size:56}),
@@ -743,10 +585,7 @@ function Anns({cu,anns,notify}){
       time:now.toLocaleDateString("cs-CZ")+" "+now.toTimeString().slice(0,5),createdAt:Date.now()});
     setTitle("");setText("");setShow(false);notify("📢 Oznámení zveřejněno");
   }
-  function del(a){
-    if(a._id)fsDel("announcements",a._id);
-    notify("🗑️ Smazáno");
-  }
+  function del(a){if(a._id)fsDel("announcements",a._id);notify("🗑️ Smazáno");}
   return h("div",null,
     h("div",{style:PAGETIT},"📢 Oznámení",cu.role==="admin"&&h(Btn,{onClick:function(){setShow(function(s){return !s;});}},"+ Přidat oznámení")),
     show&&h("div",{style:ADDFORM},
@@ -757,8 +596,7 @@ function Anns({cu,anns,notify}){
         h(Btn,{onClick:add},"Zveřejnit"),h(Btn,{t:"outline",onClick:function(){setShow(false);}},"Zrušit"))),
     anns.length===0&&h("div",{style:Object.assign({},EMPTY,{marginTop:"2rem"})},h("div",{style:{fontSize:"2.5rem",marginBottom:"0.5rem"}},"📢"),"Žádná oznámení"),
     anns.map(function(a){
-      return h("div",{key:a._id,style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",
-        borderLeft:"4px solid "+G,borderRadius:16,padding:"1.35rem 1.5rem",marginBottom:"0.85rem",boxShadow:"0 2px 8px "+SH}},
+      return h("div",{key:a._id,style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",borderLeft:"4px solid "+G,borderRadius:16,padding:"1.35rem 1.5rem",marginBottom:"0.85rem",boxShadow:"0 2px 8px "+SH}},
         h("div",{style:{fontSize:"0.75rem",color:"#9aa09a",marginBottom:"0.4rem",display:"flex",alignItems:"center",gap:"0.75rem"}},
           "📢 "+a.author+" · "+a.time,
           cu.role==="admin"&&h(Btn,{t:"danger",sm:true,onClick:function(){del(a);}},"✕")),
@@ -782,10 +620,7 @@ function Meets({cu,meets,notify}){
     fsSet("meetings",id,{id:id,title:title,date:date,time:time,place:place,desc:desc,att:attendees,createdAt:Date.now()});
     setTitle("");setTime("");setPlace("");setDesc("");setAttendees("Všichni");setShow(false);notify("🤝 Schůze přidána");
   }
-  function del(m){
-    if(m._id)fsDel("meetings",m._id);
-    notify("🗑️ Smazáno");
-  }
+  function del(m){if(m._id)fsDel("meetings",m._id);notify("🗑️ Smazáno");}
   return h("div",null,
     h("div",{style:PAGETIT},"🤝 Schůze & Akce",cu.role==="admin"&&h(Btn,{onClick:function(){setShow(function(s){return !s;});}},"+ Přidat schůzi")),
     show&&h("div",{style:ADDFORM},
@@ -802,8 +637,7 @@ function Meets({cu,meets,notify}){
         h(Btn,{onClick:add},"Přidat"),h(Btn,{t:"outline",onClick:function(){setShow(false);}},"Zrušit"))),
     meets.length===0&&h("div",{style:Object.assign({},EMPTY,{marginTop:"2rem"})},h("div",{style:{fontSize:"2.5rem",marginBottom:"0.5rem"}},"🤝"),"Žádné schůze"),
     meets.map(function(m){
-      return h("div",{key:m._id,style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",
-        borderLeft:"4px solid #3b82f6",borderRadius:16,padding:"1.35rem 1.5rem",marginBottom:"0.85rem",boxShadow:"0 2px 8px "+SH}},
+      return h("div",{key:m._id,style:{background:CR,border:"1px solid rgba(58,125,68,0.09)",borderLeft:"4px solid #3b82f6",borderRadius:16,padding:"1.35rem 1.5rem",marginBottom:"0.85rem",boxShadow:"0 2px 8px "+SH}},
         h("div",{style:{fontSize:"0.75rem",color:"#9aa09a",marginBottom:"0.4rem",display:"flex",alignItems:"center",gap:"0.75rem",flexWrap:"wrap"}},
           "📅 "+m.date,m.time?" · ⏰ "+m.time:"",m.place?" · 📍 "+m.place:"",
           cu.role==="admin"&&h(Btn,{t:"danger",sm:true,onClick:function(){del(m);}},"✕")),
@@ -828,6 +662,9 @@ function Admin({cu,users,setUsers,pws,setPws,tasks,anns,meets,msgs,setMsgs,notif
   var _es=useState(""),es=_es[0],setEs=_es[1];
   var _ep=useState(""),ep=_ep[0],setEp=_ep[1];
   var _bc=useState(""),bc=_bc[0],setBc=_bc[1];
+  var _dm=useState(false),dm=_dm[0],setDm=_dm[1];
+  var _dl=useState(""),dl=_dl[0],setDl=_dl[1];
+  var _dn=useState(""),dn=_dn[0],setDn=_dn[1];
   var emps=Object.entries(users).filter(function(e){return e[0]!=="adam";});
   var cols=["#3a7d44","#1a5fa8","#993556","#7c3aed","#c2410c"];
   function addU(){
@@ -850,20 +687,9 @@ function Admin({cu,users,setUsers,pws,setPws,tasks,anns,meets,msgs,setMsgs,notif
     if(ep)fsSet("passwords",el,{pw:ep});
     setEm(false);notify("✅ Zaměstnanec upraven");
   }
-  function toggleActive(login,active){
-    fsSet("users",login,{active:!active});
-    notify(active?"🚫 Zaměstnanec deaktivován":"✅ Účet aktivován");
-  }
-  var _dm=useState(false),dm=_dm[0],setDm=_dm[1];
-  var _dl=useState(""),dl=_dl[0],setDl=_dl[1];
-  var _dn=useState(""),dn=_dn[0],setDn=_dn[1];
+  function toggleActive(login,active){fsSet("users",login,{active:!active});notify(active?"🚫 Zaměstnanec deaktivován":"✅ Účet aktivován");}
   function confirmDelete(login,name){setDl(login);setDn(name);setDm(true);}
-  function doDelete(){
-    fsDel("users",dl);
-    fsDel("passwords",dl);
-    setDm(false);
-    notify("🗑️ Zaměstnanec "+dn+" byl odstraněn ze systému");
-  }
+  function doDelete(){fsDel("users",dl);fsDel("passwords",dl);setDm(false);notify("🗑️ Zaměstnanec "+dn+" byl odstraněn ze systému");}
   function bc_send(){
     if(!bc.trim()){notify("Napište zprávu");return;}
     var t=ntime();
@@ -901,8 +727,7 @@ function Admin({cu,users,setUsers,pws,setPws,tasks,anns,meets,msgs,setMsgs,notif
           }))))),
     h("div",{style:SCARD},
       h("div",{style:SCARDTIT},"📡 Zpráva všem zaměstnancům"),
-      h("textarea",{style:Object.assign({},INP,{marginBottom:"1rem",resize:"vertical"}),value:bc,
-        onChange:function(e){setBc(e.target.value);},rows:3,placeholder:"Napište zprávu pro všechny zaměstnance…"}),
+      h("textarea",{style:Object.assign({},INP,{marginBottom:"1rem",resize:"vertical"}),value:bc,onChange:function(e){setBc(e.target.value);},rows:3,placeholder:"Napište zprávu pro všechny zaměstnance…"}),
       h(Btn,{onClick:bc_send},"📡 Odeslat všem")),
     h("div",{style:SCARD},
       h("div",{style:SCARDTIT},"📊 Přehled systému"),
@@ -940,7 +765,7 @@ function Admin({cu,users,setUsers,pws,setPws,tasks,anns,meets,msgs,setMsgs,notif
       h("div",{style:{background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:14,padding:"1.25rem",marginBottom:"1.5rem",textAlign:"center"}},
         h("div",{style:{fontSize:"3rem",marginBottom:"0.5rem"}},"⚠️"),
         h("div",{style:{fontWeight:700,fontSize:"1rem",color:"#dc2626",marginBottom:"0.4rem"}},"Opravdu vyhodit "+dn+"?"),
-        h("div",{style:{fontSize:"0.88rem",color:"#6b7280",lineHeight:1.5}},"Zaměstnanec bude permanentně odstraněn ze systému včetně hesla.")),
+        h("div",{style:{fontSize:"0.88rem",color:"#6b7280",lineHeight:1.5}},"Zaměstnanec bude permanentně odstraněn ze systému včetně hesla. Pokud ho budete chtít vrátit, musíte ho přidat znovu.")),
       h("div",{style:{display:"flex",gap:"0.75rem",justifyContent:"center"}},
         h("button",{style:{padding:"0.7rem 1.5rem",background:"#dc2626",color:"white",border:"none",borderRadius:11,fontFamily:"'DM Sans',sans-serif",fontSize:"0.9rem",fontWeight:700,cursor:"pointer"},onClick:doDelete},"🔥 Ano, vyhodit"),
         h(Btn,{t:"outline",onClick:function(){setDm(false);}},"Zrušit"))));
