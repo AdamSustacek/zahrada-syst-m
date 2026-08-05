@@ -499,16 +499,17 @@ function Att({cu,users,att,setAtt,inok,setInok,notify}){
   var _ns=useState("ok"),nst=_ns[0],setNst=_ns[1];
   // Admin: filtr podle zaměstnance
   var _af=useState("all"),attFilter=_af[0],setAttFilter=_af[1];
+  // Admin: komu se má nový záznam přidat (admin sám sobě záznam přidávat nemůže)
+  var _nu=useState(""),nu=_nu[0],setNu=_nu[1];
 
   var sOpts=[{v:"ok",l:"Přítomen"},{v:"late",l:"Pozdní příchod"},{v:"absence",l:"Absence"}];
 
   // Filtrování záznamů podle uživatele
-  // Admin vidí záznamy VŠECH ostatních, ale NIKDY ne svoje vlastní
+  // Admin vidí záznamy VŠECH zaměstnanců i svoje vlastní
   // Zaměstnanec vidí POUZE svoje vlastní záznamy (nikdy admina ani nikoho jiného)
   var myAtt;
   if(cu.role==="admin"){
-    var otherUsersAtt=att.filter(function(a){return a.user!==cu.login;});
-    myAtt=attFilter==="all"?otherUsersAtt:otherUsersAtt.filter(function(a){return a.user===attFilter;});
+    myAtt=attFilter==="all"?att:att.filter(function(a){return a.user===attFilter;});
   } else {
     myAtt=att.filter(function(a){return a.user===cu.login;});
   }
@@ -519,9 +520,12 @@ function Att({cu,users,att,setAtt,inok,setInok,notify}){
 
   function addR(){
     if(!nd){notify("Zadejte datum");return;}
+    // Admin musí vybrat, kterému zaměstnanci se záznam přidává
+    // (admin sám sobě záznam nepřidává, jeho vlastní docházka se nikde nezobrazuje)
+    if(cu.role==="admin"&&!nu){notify("Vyberte zaměstnance");return;}
+    var targetUser=cu.role==="admin"?nu:cu.login;
     var id=uid();
-    // Uloží záznam vždy pod přihlášeným uživatelem
-    fsSet("attendance",id,{date:nd,tin:nin,tout:nout,status:nst,user:cu.login});
+    fsSet("attendance",id,{date:nd,tin:nin,tout:nout,status:nst,user:targetUser});
     setNin("");setNout("");setAm(false);notify("✅ Záznam přidán");
   }
 
@@ -540,16 +544,15 @@ function Att({cu,users,att,setAtt,inok,setInok,notify}){
     setInok(false);notify("🏠 Odchod v "+t);
   }
 
-  // Výběr zaměstnanců pro admin filtr — admin sám sebe nabízet nemá,
-  // protože svoje vlastní záznamy nikde nevidí
-  var empList=Object.entries(users).filter(function(e){return e[1].active&&e[0]!==cu.login;}).map(function(e){return{v:e[0],l:e[1].name};});
+  // Výběr zaměstnanců pro admin filtr a přidávání záznamů — včetně admina samotného
+  var empList=Object.entries(users).filter(function(e){return e[1].active;}).map(function(e){return{v:e[0],l:e[1].name};});
 
   return h("div",null,
     h("div",{style:PAGETIT},"📅 Docházka",
       h("div",{style:{display:"flex",gap:"0.75rem",flexWrap:"wrap"}},
         !inok&&h(Btn,{t:"outline",onClick:checkIn},"✅ Příchod"),
         inok&&h(Btn,{t:"outline",onClick:checkOut},"🏠 Odchod"),
-        h(Btn,{onClick:function(){setAm(true);}},"+ Přidat záznam"))),
+        h(Btn,{onClick:function(){setNu(empList[0]?empList[0].v:"");setAm(true);}},"+ Přidat záznam"))),
     h("div",{style:Object.assign({},SCARD,{marginBottom:"1.5rem"})},
       h("div",{style:{display:"flex",gap:"1.5rem",alignItems:"center"}},
         h(Av,{ini:cu.initials,color:cu.color,size:56}),
@@ -599,6 +602,8 @@ function Att({cu,users,att,setAtt,inok,setInok,notify}){
       h("div",{style:{display:"flex",gap:"0.75rem",marginTop:"0.5rem"}},
         h(Btn,{onClick:saveE},"Uložit"),h(Btn,{t:"danger",onClick:delE},"Smazat"),h(Btn,{t:"outline",onClick:function(){setEm(false);}},"Zrušit"))),
     h(Modal,{open:am,onClose:function(){setAm(false);},title:"➕ Přidat záznam"},
+      cu.role==="admin"&&h("div",{style:{marginBottom:"1rem"}},
+        h(Sel,{val:nu,set:setNu,opts:empList.length>0?empList:[{v:"",l:"Žádný zaměstnanec k dispozici"}]})),
       h("div",{style:{marginBottom:"1rem"}},h("input",{style:INP,type:"date",value:nd,onChange:function(e){setNd(e.target.value);}})),
       h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"1rem",marginBottom:"1rem"}},
         h("input",{style:INP,type:"time",value:nin,onChange:function(e){setNin(e.target.value);}}),
