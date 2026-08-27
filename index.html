@@ -339,7 +339,7 @@ function App(){
       h("div",{style:{flex:1,padding:"2rem",overflowY:"auto"}},
         page==="dashboard"&&h(Dash,{cu:cu,users:users,tasks:tasks,msgs:msgs,contacts:contacts,anns:anns,meets:meets}),
         page==="messages"&&h(Msgs,{cu:cu,users:users,msgs:msgs,setMsgs:setMsgs,contacts:contacts,chat:chat,setChat:setChat}),
-        page==="tasks"&&h(Tasks,{cu:cu,tasks:tasks,notify:notify}),
+        page==="tasks"&&h(Tasks,{cu:cu,tasks:tasks,notify:notify,users:users}),
         page==="attendance"&&h(Att,{cu:cu,users:users,att:att,setAtt:setAtt,inok:inok,setInok:setInok,notify:notify}),
         page==="announcements"&&h(Anns,{cu:cu,anns:anns,notify:notify}),
         page==="meetings"&&h(Meets,{cu:cu,meets:meets,notify:notify}),
@@ -427,7 +427,7 @@ function Msgs({cu,users,msgs,setMsgs,contacts,chat,setChat}){
         h("button",{style:{width:46,height:46,borderRadius:13,background:"linear-gradient(135deg,"+G+","+ST+")",border:"none",color:"white",cursor:"pointer",fontSize:"1.2rem",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:"0 3px 14px rgba(58,125,68,0.32)"},onClick:send},"➤"))));
 }
 
-function Tasks({cu,tasks,notify}){
+function Tasks({cu,tasks,notify,users}){
   var _s=useState(false),show=_s[0],setShow=_s[1];
   var _n=useState(""),name=_n[0],setName=_n[1];
   var _w=useState(""),who=_w[0],setWho=_w[1];
@@ -435,7 +435,7 @@ function Tasks({cu,tasks,notify}){
   var _d=useState(ndate()),date=_d[0],setDate=_d[1];
   var _de=useState(""),desc=_de[0],setDesc=_de[1];
   var _adding=useState(false),adding=_adding[0],setAdding=_adding[1];
-  var list=cu.role==="admin"?tasks:tasks.filter(function(t){return t.who&&t.who.toLowerCase().includes(cu.name.split(" ")[0].toLowerCase());});
+  var list=cu.role==="admin"?tasks:tasks.filter(function(t){if(!t.who)return false;var w=t.who.toLowerCase();return w==="všichni"||w.includes(cu.name.split(" ")[0].toLowerCase());});
   function add(){
     if(!name.trim()){notify("⚠️ Zadejte název úkolu");return;}
     if(adding)return;
@@ -454,7 +454,7 @@ function Tasks({cu,tasks,notify}){
       h("div",{style:{fontWeight:700,fontSize:"1rem",color:ST,marginBottom:"1.1rem"}},"Nový úkol"),
       h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"1rem",marginBottom:"1rem"}},
         h(Inp,{val:name,set:setName,ph:"Název úkolu"}),
-        h(Inp,{val:who,set:setWho,ph:"Přiřadit komu"})),
+        h(Sel,{val:who,set:setWho,opts:[{v:"Všichni",l:"👥 Všichni"}].concat(Object.entries(users).filter(function(e){return e[1].active&&e[1].role!=="admin";}).map(function(e){return{v:e[1].name.split(" ")[0],l:e[1].name.split(" ")[0]};}))})),
       h("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"1rem",marginBottom:"1rem"}},
         h(Sel,{val:pri,set:setPri,opts:[{v:"high",l:"🔴 Vysoká priorita"},{v:"medium",l:"🟡 Střední priorita"},{v:"low",l:"🟢 Nízká priorita"}]}),
         h("input",{style:INP,type:"date",value:date,onChange:function(e){setDate(e.target.value);}})),
@@ -482,9 +482,6 @@ function Tasks({cu,tasks,notify}){
 }
 
 // ── DOCHÁZKA ─────────────────────────────────────────
-// OPRAVENO: každý zaměstnanec vidí VÝHRADNĚ svoji vlastní docházku,
-// nikdy záznamy admina ani kolegů. Admin vidí docházku všech ostatních
-// (podle výběru ve filtru), ale NIKDY svoje vlastní záznamy.
 function Att({cu,users,att,setAtt,inok,setInok,notify}){
   var _em=useState(false),em=_em[0],setEm=_em[1];
   var _am=useState(false),am=_am[0],setAm=_am[1];
@@ -497,16 +494,11 @@ function Att({cu,users,att,setAtt,inok,setInok,notify}){
   var _ni=useState(""),nin=_ni[0],setNin=_ni[1];
   var _no=useState(""),nout=_no[0],setNout=_no[1];
   var _ns=useState("ok"),nst=_ns[0],setNst=_ns[1];
-  // Admin: filtr podle zaměstnance
   var _af=useState("all"),attFilter=_af[0],setAttFilter=_af[1];
-  // Admin: komu se má nový záznam přidat (admin sám sobě záznam přidávat nemůže)
   var _nu=useState(""),nu=_nu[0],setNu=_nu[1];
 
   var sOpts=[{v:"ok",l:"Přítomen"},{v:"late",l:"Pozdní příchod"},{v:"absence",l:"Absence"}];
 
-  // Filtrování záznamů podle uživatele
-  // Admin vidí záznamy VŠECH zaměstnanců i svoje vlastní
-  // Zaměstnanec vidí POUZE svoje vlastní záznamy (nikdy admina ani nikoho jiného)
   var myAtt;
   if(cu.role==="admin"){
     myAtt=attFilter==="all"?att:att.filter(function(a){return a.user===attFilter;});
@@ -520,8 +512,6 @@ function Att({cu,users,att,setAtt,inok,setInok,notify}){
 
   function addR(){
     if(!nd){notify("Zadejte datum");return;}
-    // Admin musí vybrat, kterému zaměstnanci se záznam přidává
-    // (admin sám sobě záznam nepřidává, jeho vlastní docházka se nikde nezobrazuje)
     if(cu.role==="admin"&&!nu){notify("Vyberte zaměstnance");return;}
     var targetUser=cu.role==="admin"?nu:cu.login;
     var id=uid();
@@ -531,20 +521,17 @@ function Att({cu,users,att,setAtt,inok,setInok,notify}){
 
   function checkIn(){
     var t=ntime(),d=ndate(),id=uid();
-    // Příchod označen přihlášeným uživatelem
     fsSet("attendance",id,{date:d,tin:t,tout:"",status:"ok",user:cu.login});
     setInok(true);notify("✅ Příchod v "+t);
   }
 
   function checkOut(){
     var t=ntime();
-    // Hledáme dnešní záznam konkrétně tohoto uživatele
     var todayRec=att.find(function(a){return a.date===ndate()&&a.user===cu.login;});
     if(todayRec&&todayRec._id){fsSet("attendance",todayRec._id,{tout:t});}
     setInok(false);notify("🏠 Odchod v "+t);
   }
 
-  // Výběr zaměstnanců pro admin filtr a přidávání záznamů — včetně admina samotného
   var empList=Object.entries(users).filter(function(e){return e[1].active;}).map(function(e){return{v:e[0],l:e[1].name};});
 
   return h("div",null,
@@ -563,7 +550,6 @@ function Att({cu,users,att,setAtt,inok,setInok,notify}){
     h("div",{style:SCARD},
       h("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:"1.25rem",flexWrap:"wrap",gap:"0.75rem"}},
         h("div",{style:SCARDTIT},"Záznamy docházky"),
-        // Filtr pro admina
         cu.role==="admin"&&h("div",{style:{display:"flex",alignItems:"center",gap:"0.5rem"}},
           h("span",{style:{fontSize:"0.8rem",color:"#8a9a8a",fontWeight:600}},"Zobrazit:"),
           h("select",{style:Object.assign({},INP,{width:"auto",padding:"0.4rem 0.8rem",fontSize:"0.83rem"}),
