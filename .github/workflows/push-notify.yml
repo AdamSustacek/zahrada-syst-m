@@ -1,0 +1,20 @@
+name: Push oznámení
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # každých 5 minut (nejkratší možný interval GitHubu)
+  workflow_dispatch: {}      # jde spustit i ručně z záložky Actions
+concurrency:
+  group: push-notify
+  cancel-in-progress: false
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install firebase-admin@12 --no-save
+      - run: node scripts/notify.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

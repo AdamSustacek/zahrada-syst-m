@@ -7,6 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/17.0.2/umd/react.development.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/17.0.2/umd/react-dom.development.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
@@ -200,11 +201,25 @@ function Spinner(){
 
 // ── OZNÁMENÍ (notifikace) ────────────────────────────
 var BASE_TITLE="🌿 Zahradní systém";
+// Veřejný VAPID klíč z Firebase konzole: Nastavení projektu → Cloud Messaging → Web Push certificates
+var VAPID_KEY="";
 var swReg=null;
+var swPromise=null;
 var unseenCount=0;
 function initSW(){
   if(!("serviceWorker" in navigator))return;
-  navigator.serviceWorker.register("sw.js").then(function(r){swReg=r;}).catch(function(e){console.warn("SW chyba:",e);});
+  swPromise=navigator.serviceWorker.register("firebase-messaging-sw.js").then(function(r){swReg=r;return r;});
+  swPromise.catch(function(e){console.warn("SW chyba:",e);});
+}
+// Uloží token tohoto zařízení k uživateli → server pak může posílat push i po odhlášení
+function registerPush(login){
+  if(!notifSupported()||Notification.permission!=="granted"||!swPromise||!db)return;
+  if(!VAPID_KEY){console.warn("Push: chybí VAPID_KEY");return;}
+  swPromise.then(function(reg){
+    return firebase.messaging().getToken({vapidKey:VAPID_KEY,serviceWorkerRegistration:reg});
+  }).then(function(tok){
+    if(tok)fsSet("fcmTokens",tok,{user:login,updatedAt:Date.now()});
+  }).catch(function(e){console.warn("Push token chyba:",e);});
 }
 function notifSupported(){return typeof Notification!=="undefined";}
 function resetTitle(){unseenCount=0;document.title=BASE_TITLE;}
@@ -367,6 +382,9 @@ function App(){
     setTimeout(function(){setLoading(false);},1000);
     return function(){unsubRef.current.forEach(function(u){if(u)u();});};
   },[]);
+
+  // po přihlášení (a po povolení oznámení) přiřadit zařízení k uživateli
+  useEffect(function(){if(cu)registerPush(cu.login);},[cu&&cu.login,perm]);
 
   function login(){
     var u=lu.trim().toLowerCase(),p=lp;
