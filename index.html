@@ -213,13 +213,19 @@ function initSW(){
 }
 // Uloží token tohoto zařízení k uživateli → server pak může posílat push i po odhlášení
 function registerPush(login){
-  if(!notifSupported()||Notification.permission!=="granted"||!swPromise||!db)return;
-  if(!VAPID_KEY){console.warn("Push: chybí VAPID_KEY");return;}
+  // Dočasná diagnostika: účtu "adam" se výsledek registrace ukáže na obrazovce
+  function report(msg){console.warn("Push:",msg);if(login==="adam")alert("Push: "+msg);}
+  if(!notifSupported()){report("tento prohlížeč oznámení nepodporuje");return;}
+  if(Notification.permission!=="granted"){report("oznámení nejsou povolena ("+Notification.permission+")");return;}
+  if(!swPromise){report("chybí service worker");return;}
+  if(!db){report("databáze není připojena");return;}
   swPromise.then(function(reg){
     return firebase.messaging().getToken({vapidKey:VAPID_KEY,serviceWorkerRegistration:reg});
   }).then(function(tok){
-    if(tok)fsSet("fcmTokens",tok,{user:login,updatedAt:Date.now()});
-  }).catch(function(e){console.warn("Push token chyba:",e);});
+    if(!tok){report("nepodařilo se získat token zařízení");return;}
+    return db.collection("fcmTokens").doc(tok).set({user:login,updatedAt:Date.now()},{merge:true})
+      .then(function(){report("zařízení úspěšně zaregistrováno");});
+  }).catch(function(e){report("chyba: "+((e&&(e.code||e.message))||e));});
 }
 function notifSupported(){return typeof Notification!=="undefined";}
 function resetTitle(){unseenCount=0;document.title=BASE_TITLE;}
