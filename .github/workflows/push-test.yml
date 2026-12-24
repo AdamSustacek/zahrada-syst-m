@@ -1,0 +1,21 @@
+name: Test oznámení
+on:
+  workflow_dispatch:
+    inputs:
+      login:
+        description: "Přihlašovací jméno účtu"
+        required: true
+        default: "adam"
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install firebase-admin@12 --no-save
+      - run: node scripts/test-push.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          TEST_LOGIN: ${{ inputs.login }}
