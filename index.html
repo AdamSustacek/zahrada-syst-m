@@ -213,6 +213,8 @@ function initSW(){
 }
 // Uloží token tohoto zařízení k uživateli → server pak může posílat push i po odhlášení
 function registerPush(login){
+  // V Android aplikaci hlídá oznámení sama aplikace – jen jí řekneme, kdo je přihlášený
+  if(window.ZahradaApp){window.ZahradaApp.setUser(login);return;}
   // Dočasná diagnostika: účtu "adam" se výsledek registrace ukáže na obrazovce
   function report(msg){console.warn("Push:",msg);if(login==="adam")alert("Push: "+msg);}
   if(!notifSupported()){report("tento prohlížeč oznámení nepodporuje");return;}

@@ -1,0 +1,24 @@
+name: Android aplikace
+on:
+  push:
+    paths: ["android/**", ".github/workflows/apk.yml"]
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - run: gradle -p android assembleDebug
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk zahrada.apk
+      - run: gh release upload apk zahrada.apk --clobber || gh release create apk zahrada.apk --title "Zahradní systém – aplikace pro Android" --notes "Stáhněte zahrada.apk do telefonu."
+        env:
+          GH_TOKEN: ${{ github.token }}

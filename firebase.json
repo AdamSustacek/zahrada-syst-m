@@ -1,5 +1,0 @@
-{
-  "functions": [
-    { "source": "functions", "codebase": "zahrada", "runtime": "nodejs22" }
-  ]
-}
