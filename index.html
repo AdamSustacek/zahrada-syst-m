@@ -433,8 +433,22 @@ function App(){
     if(role==="admin"&&ud.role!=="admin"){setLerr("Tento účet nemá admin přístup.");return;}
     if(role==="employee"&&ud.role==="admin"){setLerr("Admin se přihlašuje přes záložku Administrátor.");return;}
     setLerr("");setCu(Object.assign({login:u},ud));setPage("dashboard");
+    // jen v Android aplikaci: zapamatovat přihlášení
+    if(window.ZahradaApp){try{localStorage.setItem("zahradaPrihlaseni",JSON.stringify({u:u,p:p}));}catch(e){}}
   }
-  function logout(){setCu(null);setChat(null);setInok(false);setLu("");setLp("");setLerr("");}
+  // Jen v Android aplikaci: po spuštění přihlásit uloženým účtem.
+  // Po změně hesla nebo deaktivaci účtu se uložené přihlášení nepoužije.
+  useEffect(function(){
+    if(!window.ZahradaApp||loading)return;
+    var z=null;
+    try{z=JSON.parse(localStorage.getItem("zahradaPrihlaseni"));}catch(e){}
+    if(!z)return;
+    var ud=users[z.u],plati=!!(ud&&ud.active&&pws[z.u]===z.p);
+    if(!cu&&plati){setCu(Object.assign({login:z.u},ud));setPage("dashboard");}
+    else if(cu&&cu.login===z.u&&!plati)setCu(null);
+  },[loading,users,pws]);
+  function logout(){
+    try{localStorage.removeItem("zahradaPrihlaseni");}catch(e){}setCu(null);setChat(null);setInok(false);setLu("");setLp("");setLerr("");}
 
   var contacts=cu?Object.entries(users).filter(function(e){return e[0]!==cu.login&&users[e[0]].active;}).map(function(e){return Object.assign({login:e[0]},e[1]);}):[];
   var unread=cu?contacts.filter(function(c){return(msgs[ckey(cu.login,c.login)]||[]).some(function(m){return m.from!==cu.login;});}).length:0;
