@@ -82,6 +82,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         viditelna = true;
+        // při otevření zkontroluje i novou verzi
+        if (Ulozeno.uzivatel(this) != null) HlidacService.spustit(this);
     }
 
     @Override

@@ -5,9 +5,15 @@ on:
   workflow_dispatch: {}
 permissions:
   contents: write
+concurrency:
+  group: apk
+  cancel-in-progress: false
 jobs:
   apk:
     runs-on: ubuntu-latest
+    env:
+      APK_HESLO: ${{ secrets.APK_HESLO }}
+      VERZE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -17,8 +23,32 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      # Podpisový klíč vznikne jednou a uloží se do repozitáře zašifrovaný heslem
+      - name: Příprava podpisového klíče
+        if: env.APK_HESLO != ''
+        run: |
+          set -e
+          if [ ${#APK_HESLO} -lt 16 ]; then echo "::error::Heslo APK_HESLO musí mít aspoň 16 znaků"; exit 1; fi
+          K="$RUNNER_TEMP/klic.p12"
+          if [ -f android/klic.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in android/klic.enc -out "$K" -pass env:APK_HESLO
+          else
+            keytool -genkeypair -keystore "$K" -storetype PKCS12 -alias zahrada -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=Zahradni system" -storepass:env APK_HESLO
+            openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$K" -out android/klic.enc -pass env:APK_HESLO
+            git config user.name "github-actions"
+            git config user.email "github-actions@users.noreply.github.com"
+            git add android/klic.enc
+            git commit -m "Zašifrovaný podpisový klíč aplikace"
+            git push
+          fi
+          echo "KEYSTORE=$K" >> "$GITHUB_ENV"
       - run: gradle -p android assembleDebug
-      - run: cp android/app/build/outputs/apk/debug/app-debug.apk zahrada.apk
-      - run: gh release upload apk zahrada.apk --clobber || gh release create apk zahrada.apk --title "Zahradní systém – aplikace pro Android" --notes "Stáhněte zahrada.apk do telefonu."
+      - name: Zveřejnění nové verze
+        if: env.APK_HESLO != ''
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk zahrada.apk
+          echo "$VERZE" > verze.txt
+          gh release upload apk zahrada.apk verze.txt --clobber || gh release create apk zahrada.apk verze.txt --title "Zahradní systém – aplikace pro Android" --notes "Stáhněte zahrada.apk do telefonu."
         env:
           GH_TOKEN: ${{ github.token }}

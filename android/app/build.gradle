@@ -7,8 +7,21 @@ android {
         applicationId "cz.zahrada.system"
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName "1.0"
+        // číslo verze dodává GitHub, každé sestavení má vyšší
+        versionCode((System.getenv("VERZE") ?: "1").toInteger())
+        versionName "1." + (System.getenv("VERZE") ?: "1")
+    }
+    // stálý podpis, aby šla nová verze nainstalovat přes starou
+    def klic = System.getenv("KEYSTORE")
+    if (klic) {
+        signingConfigs {
+            debug {
+                storeFile file(klic)
+                storePassword System.getenv("APK_HESLO")
+                keyAlias "zahrada"
+                keyPassword System.getenv("APK_HESLO")
+            }
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

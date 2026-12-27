@@ -8,6 +8,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -21,6 +22,10 @@ import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.ListenerRegistration;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -30,6 +35,7 @@ import java.util.Map;
 public class HlidacService extends Service {
     private static final String KANAL_SLUZBA = "sluzba";
     private static final String KANAL_NOVINKY = "novinky";
+    private static final String STAZENI = "https://github.com/AdamSustacek/zahrada-syst-m/releases/download/apk/";
 
     private final List<ListenerRegistration> poslouchani = new ArrayList<>();
     private final Map<String, Map<String, Object>> uzivatele = new HashMap<>();
@@ -44,6 +50,46 @@ public class HlidacService extends Service {
             casovac.postDelayed(this, 60000);
         }
     };
+
+    // jednou za 6 hodin zjistí, jestli nevyšla nová verze aplikace
+    private final Runnable kontrolaVerze = new Runnable() {
+        @Override
+        public void run() {
+            new Thread(HlidacService.this::zkontrolovatVerzi).start();
+            casovac.postDelayed(this, 6 * 60 * 60 * 1000L);
+        }
+    };
+
+    private void zkontrolovatVerzi() {
+        try {
+            HttpURLConnection spojeni = (HttpURLConnection) new URL(STAZENI + "verze.txt").openConnection();
+            spojeni.setConnectTimeout(15000);
+            spojeni.setReadTimeout(15000);
+            spojeni.setUseCaches(false);
+            if (spojeni.getResponseCode() != 200) return;
+            long nova;
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(spojeni.getInputStream()))) {
+                nova = Long.parseLong(r.readLine().trim());
+            }
+            android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            long moje = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+            if (nova <= moje) return;
+            PendingIntent stahnout = PendingIntent.getActivity(this, 1,
+                    new Intent(Intent.ACTION_VIEW, Uri.parse(STAZENI + "zahrada.apk")),
+                    PendingIntent.FLAG_IMMUTABLE);
+            getSystemService(NotificationManager.class).notify("verze", 3,
+                    new NotificationCompat.Builder(this, KANAL_NOVINKY)
+                            .setSmallIcon(R.drawable.ic_oznameni)
+                            .setContentTitle("Nová verze aplikace")
+                            .setContentText("Klepni a aktualizuj")
+                            .setContentIntent(stahnout)
+                            .setOnlyAlertOnce(true)
+                            .setAutoCancel(true)
+                            .build());
+        } catch (Exception e) {
+            // bez internetu nebo bez verze – zkusí se příště
+        }
+    }
 
     static void spustit(Context c) {
         c.startForegroundService(new Intent(c, HlidacService.class));
@@ -85,6 +131,8 @@ public class HlidacService extends Service {
             ja = login;
             poslouchat();
         }
+        casovac.removeCallbacks(kontrolaVerze);
+        casovac.post(kontrolaVerze);
         return START_STICKY;
     }
 
@@ -185,6 +233,7 @@ public class HlidacService extends Service {
         for (ListenerRegistration l : poslouchani) l.remove();
         poslouchani.clear();
         casovac.removeCallbacks(tik);
+        casovac.removeCallbacks(kontrolaVerze);
     }
 
     @Override
