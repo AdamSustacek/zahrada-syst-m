@@ -1,7 +1,6 @@
 name: Push oznámení
+# Automatické spouštění je vypnuté – oznámení obstarává Android aplikace.
 on:
-  schedule:
-    - cron: "*/5 * * * *"   # každých 5 minut (nejkratší možný interval GitHubu)
   workflow_dispatch: {}      # jde spustit i ručně z záložky Actions
 concurrency:
   group: push-notify
